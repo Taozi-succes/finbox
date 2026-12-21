@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     s3_secret_key: str = "finbox_s3_secret"
     s3_bucket: str = "finbox-attachments"
     s3_region: str = "cn-hangzhou"
+    max_attachment_size_bytes: int = 20 * 1024 * 1024
+    pdf_browser_path: str | None = None
 
     jwt_secret_key: str = "change-me-in-production-finbox-jwt-secret-key-2026"
     jwt_algorithm: str = "HS256"

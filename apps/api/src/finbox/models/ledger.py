@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -17,6 +18,8 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -65,6 +68,16 @@ class VoucherSourceType(StrEnum):
     CLOSING = "CLOSING"
     OPENING = "OPENING"
     REVERSAL = "REVERSAL"
+
+
+class LockModule(StrEnum):
+    ALL = "ALL"
+    LEDGER = "LEDGER"
+    INVOICE = "INVOICE"
+    BANKING = "BANKING"
+    PAYROLL = "PAYROLL"
+    ASSET = "ASSET"
+    TAX = "TAX"
 
 
 class Account(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
@@ -116,6 +129,12 @@ class Voucher(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
             name="uq_vouchers_book_period_word_no",
         ),
         Index("ix_vouchers_tenant_book_period", "tenant_id", "book_id", "period"),
+        Index(
+            "uq_vouchers_reversal_of_id",
+            "reversal_of_id",
+            unique=True,
+            postgresql_where=text("reversal_of_id IS NOT NULL"),
+        ),
         CheckConstraint("voucher_no >= 1", name="voucher_no_positive"),
         CheckConstraint("attachment_count >= 0", name="attachment_count_non_negative"),
         CheckConstraint("period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'", name="period_format"),
@@ -171,6 +190,11 @@ class Voucher(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
         back_populates="voucher",
         cascade="all, delete-orphan",
         order_by="VoucherLine.line_no",
+    )
+    attachments: Mapped[list["VoucherAttachment"]] = relationship(
+        back_populates="voucher",
+        cascade="all, delete-orphan",
+        order_by="VoucherAttachment.created_at",
     )
 
 
@@ -261,3 +285,80 @@ class PeriodAccountBalance(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
     )
     ytd_debit: Mapped[Decimal] = mapped_column(MONEY_TYPE, nullable=False, default=Decimal("0.00"))
     ytd_credit: Mapped[Decimal] = mapped_column(MONEY_TYPE, nullable=False, default=Decimal("0.00"))
+
+
+class VoucherAttachment(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
+    """记账凭证附件元数据（原件持久化于 SeaweedFS S3 对象存储）。"""
+
+    __tablename__ = "voucher_attachments"
+    __table_args__ = (
+        Index(
+            "ix_voucher_attachments_tenant_book_voucher",
+            "tenant_id",
+            "book_id",
+            "voucher_id",
+        ),
+        CheckConstraint("file_size >= 0", name="file_size_non_negative"),
+    )
+
+    voucher_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("vouchers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    file_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False, unique=True)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    voucher: Mapped["Voucher"] = relationship(back_populates="attachments")
+
+
+class TransactionLock(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
+    """独立模块与税期锁账记录（TransactionsLocking）。"""
+
+    __tablename__ = "transaction_locks"
+    __table_args__ = (
+        Index(
+            "ix_transaction_locks_tenant_book_active",
+            "tenant_id",
+            "book_id",
+            "module",
+            "is_active",
+        ),
+        CheckConstraint(
+            "module IN ('ALL','LEDGER','INVOICE','BANKING','PAYROLL','ASSET','TAX')",
+            name="module_valid",
+        ),
+        CheckConstraint("lock_period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'", name="lock_period_format"),
+    )
+
+    module: Mapped[str] = mapped_column(String(32), nullable=False)
+    lock_date: Mapped[date] = mapped_column(Date, nullable=False)
+    lock_period: Mapped[str] = mapped_column(String(7), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    locked_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    locked_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    unlocked_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    unlocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unlock_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)

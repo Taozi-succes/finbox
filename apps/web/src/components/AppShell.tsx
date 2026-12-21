@@ -17,6 +17,7 @@ import {
   Layers,
   LayoutDashboard,
   ListTree,
+  Lock,
   LogOut,
   Plus,
   Scale,
@@ -43,7 +44,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/accounts", label: "会计科目", icon: ListTree },
   { href: "/aux-items", label: "辅助核算", icon: Tags },
   { href: "/opening-balances", label: "期初余额", icon: Scale },
-  { label: "凭证录入", icon: FileText, phase: "P3" },
+  { href: "/vouchers", label: "凭证工作台", icon: FileText },
+  { href: "/closing", label: "期末结转", icon: Lock },
   { label: "账簿查询", icon: BookOpen, phase: "P4" },
   { label: "财务报表", icon: BarChart3, phase: "P4" },
   { label: "数电票中心", icon: FileSpreadsheet, phase: "P5" },
@@ -59,6 +61,9 @@ const FAVORITE_LABELS: Record<string, string> = {
   "/accounts": "会计科目",
   "/aux-items": "辅助核算",
   "/opening-balances": "期初余额",
+  "/vouchers": "凭证工作台",
+  "/vouchers/new": "录入凭证",
+  "/closing": "期末结转",
   "/settings": "租户设置",
   "/setup": "新建账套",
 };
@@ -370,6 +375,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </button>
                 {quickNewOpen && (
                   <div className="absolute right-0 top-full z-40 mt-2 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                    {canEditAux && (
+                      <Link
+                        href="/vouchers/new"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                      >
+                        录入记账凭证
+                      </Link>
+                    )}
+                    {canCreateBook && (
+                      <Link
+                        href="/closing"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        期末结转与锁账
+                      </Link>
+                    )}
                     {canCreateBook && (
                       <Link
                         href="/setup"

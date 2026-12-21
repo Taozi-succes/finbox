@@ -13,6 +13,7 @@ import {
   type TrialBalanceSummary,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatCents, toCents } from "@/lib/money";
 
 const CATEGORY_LABELS: Record<string, string> = {
   ASSET: "资产",
@@ -21,23 +22,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   COST: "成本",
   PROFIT_LOSS: "损益",
 };
-
-// 全整数分（BigInt）计算前端实时试算平衡，杜绝任何 JS 浮点误差
-function toCents(raw: string): bigint {
-  const s = raw.trim();
-  if (!s) return BigInt(0);
-  if (!/^\d+(\.\d{0,2})?$/.test(s)) return BigInt(0);
-  const [intPart, fracPart = ""] = s.split(".");
-  return BigInt(intPart) * BigInt(100) + BigInt(fracPart.padEnd(2, "0"));
-}
-
-function formatCents(cents: bigint): string {
-  const neg = cents < BigInt(0);
-  const abs = neg ? -cents : cents;
-  const intStr = (abs / BigInt(100)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const fracStr = (abs % BigInt(100)).toString().padStart(2, "0");
-  return `${neg ? "-" : ""}¥${intStr}.${fracStr}`;
-}
 
 export default function OpeningBalancesPage() {
   const { activeBook, role, refreshBooks } = useAuth();
@@ -56,17 +40,18 @@ export default function OpeningBalancesPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const activeBookId = activeBook?.id ?? null;
+
   const loadData = useCallback(async () => {
-    if (!activeBook) {
+    if (!activeBookId) {
       setRows([]);
       setServerSummary(null);
       return;
     }
     setLoading(true);
-    setMessage(null);
     try {
       const data = await apiRequest<OpeningBalancesResponse>(
-        `/books/${activeBook.id}/opening-balances`,
+        `/books/${activeBookId}/opening-balances`,
       );
       setRows(data.rows);
       setServerSummary(data.trial_balance);
@@ -87,9 +72,10 @@ export default function OpeningBalancesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeBook]);
+  }, [activeBookId]);
 
   useEffect(() => {
+    setMessage(null);
     void loadData();
   }, [loadData]);
 

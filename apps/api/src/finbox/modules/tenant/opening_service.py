@@ -10,7 +10,7 @@ from finbox.core.audit import record_audit
 from finbox.core.money import ZERO_MONEY, to_money
 from finbox.core.responses import ConflictAppError, ValidationAppError
 from finbox.models.book import Book
-from finbox.models.ledger import Account, PeriodAccountBalance
+from finbox.models.ledger import Account, PeriodAccountBalance, Voucher, VoucherStatus
 from finbox.modules.tenant.schemas import (
     BatchUpdateOpeningBalancesRequest,
     OpeningBalanceRow,
@@ -153,6 +153,22 @@ async def batch_upsert_opening_balances(
 ) -> OpeningBalancesResponse:
     if book.opening_locked:
         raise ConflictAppError("当前账套期初余额已锁定，无法修改", error_code="OPENING_LOCKED")
+
+    posted_exists = (
+        await db.execute(
+            select(Voucher.id)
+            .where(
+                Voucher.period == book.start_period,
+                Voucher.status == VoucherStatus.POSTED.value,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if posted_exists is not None:
+        raise ConflictAppError(
+            "启用期间已有已过账凭证，期初余额不可再修改",
+            error_code="OPENING_LOCKED",
+        )
 
     leaf_accounts, by_acct = await _load_opening_state(db, book)
     valid_leaf_map = {acct.id: acct for acct in leaf_accounts}

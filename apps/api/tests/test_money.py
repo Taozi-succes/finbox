@@ -4,7 +4,15 @@ from decimal import Decimal
 
 import pytest
 
-from finbox.core.money import ZERO_MONEY, format_cny, sum_money, to_money, to_quantity, to_rate
+from finbox.core.money import (
+    ZERO_MONEY,
+    format_cny,
+    money_to_chinese_upper,
+    sum_money,
+    to_money,
+    to_quantity,
+    to_rate,
+)
 
 
 def test_to_money_round_half_up() -> None:
@@ -49,3 +57,16 @@ def test_format_cny() -> None:
     assert format_cny("1234567.8") == "¥1,234,567.80"
     assert format_cny("-98.5") == "-¥98.50"
     assert format_cny(0) == "¥0.00"
+
+
+def test_money_to_chinese_upper() -> None:
+    assert money_to_chinese_upper("0.00") == "零元整"
+    assert money_to_chinese_upper("0.05") == "伍分"
+    assert money_to_chinese_upper("0.50") == "伍角整"
+    assert money_to_chinese_upper("100.10") == "壹佰元壹角整"
+    assert money_to_chinese_upper("10000.35") == "壹万元叁角伍分"
+    assert money_to_chinese_upper("10005.05") == "壹万零伍元零伍分"
+    assert money_to_chinese_upper("100000001.00") == "壹亿零壹元整"
+    assert money_to_chinese_upper("-500.20") == "负伍佰元贰角整"
+    with pytest.raises(TypeError, match="float"):
+        money_to_chinese_upper(10.5)  # type: ignore[arg-type]

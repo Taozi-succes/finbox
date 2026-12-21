@@ -9,8 +9,10 @@ import {
   ChevronDown,
   ChevronRight,
   Database,
+  FileText,
   HardDrive,
   ListTree,
+  Lock,
   Plus,
   RefreshCw,
   Scale,
@@ -51,8 +53,8 @@ const ROADMAP: RoadmapPhase[] = [
   {
     phase: "Phase 3",
     title: "不可变复式记账引擎、键盘流凭证工作台与期末结转向导",
-    status: "planned",
-    summary: "凭证状态机、分布式锁结账与税期锁账、批量审核过账与 PDF 套打。",
+    status: "done",
+    summary: "凭证状态机、Redis+PG 分布式锁结账与税期锁账、批量审核过账、附件与 PDF 套打。",
   },
   {
     phase: "Phase 4",
@@ -126,7 +128,7 @@ export default function HomePage() {
   const [readyzReachable, setReadyzReachable] = useState(false);
   const [readyzError, setReadyzError] = useState<string | undefined>();
   const [meta, setMeta] = useState<StandardsMeta | null>(null);
-  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 2");
+  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 3");
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -213,7 +215,37 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3">
+              <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Link
+                  href="/vouchers/new"
+                  className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs transition hover:border-emerald-400 hover:bg-emerald-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-emerald-900">
+                    <FileText className="h-4 w-4 text-emerald-600" />
+                    录入记账凭证（键盘流）
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
+                </Link>
+                <Link
+                  href="/vouchers"
+                  className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3 text-xs transition hover:border-teal-400 hover:bg-slate-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-slate-800">
+                    <FileText className="h-4 w-4 text-teal-600" />
+                    凭证工作台（审过/冲销/套打）
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                </Link>
+                <Link
+                  href="/closing"
+                  className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3 text-xs transition hover:border-teal-400 hover:bg-slate-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-slate-800">
+                    <Lock className="h-4 w-4 text-amber-600" />
+                    期末结转与税期锁账
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                </Link>
                 <Link
                   href="/accounts"
                   className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3 text-xs transition hover:border-teal-400 hover:bg-slate-50"
@@ -298,7 +330,7 @@ export default function HomePage() {
                   : "--"}
               </div>
               <div className="num mt-0.5 text-[11px] text-slate-500">
-                端口 15432 · 14 张核心财务与安全表
+                端口 15432 · 16 张核心财务与安全表
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4">

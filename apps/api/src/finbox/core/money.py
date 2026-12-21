@@ -69,3 +69,77 @@ def format_cny(value: MoneyInput) -> str:
     if amount < ZERO_MONEY:
         return f"-¥{abs(amount):,.2f}"
     return f"¥{amount:,.2f}"
+
+
+_CN_DIGITS = ("零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖")
+_CN_INT_UNITS = ("", "拾", "佰", "仟")
+_CN_SECTION_UNITS = ("", "万", "亿", "兆")
+
+
+def _section_to_cn(section: int) -> str:
+    """将 1~9999 的整数节转换为中文大写（不含万/亿单位）。"""
+    chars: list[str] = []
+    zero_pending = False
+    for pos in range(3, -1, -1):
+        divisor = 10**pos
+        digit = (section // divisor) % 10
+        if digit == 0:
+            if chars:
+                zero_pending = True
+        else:
+            if zero_pending:
+                chars.append("零")
+                zero_pending = False
+            chars.append(_CN_DIGITS[digit] + _CN_INT_UNITS[pos])
+    return "".join(chars)
+
+
+def money_to_chinese_upper(value: MoneyInput) -> str:
+    """将人民币金额转换为中国会计规范大写字符串（全整数分计算，零浮点误差）。"""
+    amount = to_money(value)
+    if amount == ZERO_MONEY:
+        return "零元整"
+
+    negative = amount < ZERO_MONEY
+    total_cents = int((abs(amount) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    yuan = total_cents // 100
+    jiao = (total_cents % 100) // 10
+    fen = total_cents % 10
+
+    result_parts: list[str] = []
+    if yuan > 0:
+        sections: list[int] = []
+        rem = yuan
+        while rem > 0:
+            sections.append(rem % 10000)
+            rem //= 10000
+        if len(sections) > len(_CN_SECTION_UNITS):
+            raise ValueError("金额超出人民币大写支持范围")
+
+        int_str_parts: list[str] = []
+        need_zero_between = False
+        for idx in range(len(sections) - 1, -1, -1):
+            sec = sections[idx]
+            if sec == 0:
+                if int_str_parts:
+                    need_zero_between = True
+                continue
+            if int_str_parts and (need_zero_between or sec < 1000):
+                int_str_parts.append("零")
+            int_str_parts.append(_section_to_cn(sec) + _CN_SECTION_UNITS[idx])
+            need_zero_between = False
+        result_parts.append("".join(int_str_parts) + "元")
+
+    if jiao == 0 and fen == 0:
+        result_parts.append("整")
+    elif jiao > 0 and fen == 0:
+        result_parts.append(_CN_DIGITS[jiao] + "角整")
+    elif jiao == 0 and fen > 0:
+        if yuan > 0:
+            result_parts.append("零")
+        result_parts.append(_CN_DIGITS[fen] + "分")
+    else:
+        result_parts.append(_CN_DIGITS[jiao] + "角" + _CN_DIGITS[fen] + "分")
+
+    prefix = "负" if negative else ""
+    return prefix + "".join(result_parts)

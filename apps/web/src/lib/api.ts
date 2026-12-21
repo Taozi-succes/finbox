@@ -252,6 +252,245 @@ export interface AuditLogPage {
   items: AuditLogItem[];
 }
 
+export type VoucherStatus = "DRAFT" | "APPROVED" | "POSTED";
+export type VoucherSourceType =
+  | "MANUAL"
+  | "INVOICE"
+  | "BANKING"
+  | "PAYROLL"
+  | "ASSET"
+  | "CLOSING"
+  | "OPENING"
+  | "REVERSAL";
+export type LockModule =
+  | "ALL"
+  | "LEDGER"
+  | "INVOICE"
+  | "BANKING"
+  | "PAYROLL"
+  | "ASSET"
+  | "TAX";
+
+export interface VoucherAuxDisplay {
+  aux_type: AuxType;
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface VoucherLineItem {
+  id: string;
+  line_no: number;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  summary: string;
+  debit_amount: string;
+  credit_amount: string;
+  quantity: string | null;
+  unit_price: string | null;
+  aux_items: Record<string, string>;
+  aux_display: VoucherAuxDisplay[];
+}
+
+export interface VoucherAttachmentItem {
+  id: string;
+  voucher_id: string;
+  file_name: string;
+  content_type: string;
+  file_size: number;
+  sha256: string;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface VoucherSummaryItem {
+  id: string;
+  period: string;
+  voucher_word: string;
+  voucher_no: number;
+  voucher_no_display: string;
+  voucher_date: string;
+  summary: string;
+  attachment_count: number;
+  status: VoucherStatus;
+  is_reversed: boolean;
+  reversal_of_id: string | null;
+  source_type: VoucherSourceType;
+  total_debit: string;
+  total_credit: string;
+  line_count: number;
+  created_by_name: string | null;
+  approved_by_name: string | null;
+  posted_by_name: string | null;
+  created_at: string;
+  posted_at: string | null;
+}
+
+export interface VoucherDetail extends VoucherSummaryItem {
+  source_id: string | null;
+  total_debit_upper: string;
+  created_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  posted_by: string | null;
+  updated_at: string;
+  lines: VoucherLineItem[];
+  attachments: VoucherAttachmentItem[];
+}
+
+export interface VoucherListPage {
+  total: number;
+  limit: number;
+  offset: number;
+  sum_debit: string;
+  sum_credit: string;
+  items: VoucherSummaryItem[];
+}
+
+export interface BatchItemResult {
+  item_id: string;
+  label: string | null;
+  success: boolean;
+  error_code: string | null;
+  message: string | null;
+}
+
+export interface BatchActionResult {
+  action: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BatchItemResult[];
+}
+
+export interface RenumberResult {
+  period: string;
+  voucher_word: string;
+  total_vouchers: number;
+  renumbered_count: number;
+  mappings: { voucher_id: string; old_no: number; new_no: number }[];
+}
+
+export interface SummarySuggestion {
+  text: string;
+  source: "HISTORY" | "PRESET";
+  count: number;
+}
+
+export interface FiscalPeriodItem {
+  id: string;
+  period: string;
+  year: number;
+  month: number;
+  status: "OPEN" | "CLOSED" | "LOCKED";
+  closed_at: string | null;
+  closed_by: string | null;
+  total_vouchers: number;
+  draft_count: number;
+  approved_count: number;
+  posted_count: number;
+  is_current: boolean;
+}
+
+export interface PeriodBalanceRow {
+  account_id: string;
+  code: string;
+  name: string;
+  category: string;
+  normal_balance: string;
+  aux_hash: string;
+  aux_snapshot: Record<string, { id?: string; code?: string; name?: string }>;
+  opening_debit: string;
+  opening_credit: string;
+  period_debit: string;
+  period_credit: string;
+  ending_debit: string;
+  ending_credit: string;
+  ytd_debit: string;
+  ytd_credit: string;
+}
+
+export interface PeriodBalancesResponse {
+  period: string;
+  total_opening_debit: string;
+  total_opening_credit: string;
+  total_period_debit: string;
+  total_period_credit: string;
+  total_ending_debit: string;
+  total_ending_credit: string;
+  is_opening_balanced: boolean;
+  is_period_balanced: boolean;
+  is_ending_balanced: boolean;
+  rows: PeriodBalanceRow[];
+}
+
+export interface ClosingCheckItem {
+  code: string;
+  label: string;
+  severity: "BLOCKER" | "WARNING";
+  passed: boolean;
+  message: string;
+}
+
+export interface PnlTransferPreview {
+  is_year_end: boolean;
+  revenue_total: string;
+  expense_total: string;
+  net_profit: string;
+  pnl_account_count: number;
+  prior_year_adj_amount: string;
+  year_end_profit_to_transfer: string;
+  appropriation_to_transfer: string;
+  profit_account_code: string;
+  profit_account_name: string;
+  retained_account_code: string;
+  retained_account_name: string;
+}
+
+export interface ClosingPreviewResponse {
+  period: string;
+  next_period: string;
+  period_status: string;
+  can_close: boolean;
+  checks: ClosingCheckItem[];
+  pnl_preview: PnlTransferPreview;
+}
+
+export interface ClosePeriodResult {
+  closed_period: string;
+  next_period: string;
+  closing_voucher_ids: string[];
+  closing_voucher_nos: string[];
+  net_profit: string;
+  year_end_transferred: string;
+  carried_forward_rows: number;
+  trial_balance_ending_debit: string;
+  trial_balance_ending_credit: string;
+}
+
+export interface ReopenPeriodResult {
+  reopened_period: string;
+  removed_next_period: string;
+  removed_closing_voucher_count: number;
+}
+
+export interface TransactionLockItem {
+  id: string;
+  module: LockModule;
+  lock_date: string;
+  lock_period: string;
+  reason: string;
+  is_active: boolean;
+  locked_by: string | null;
+  locked_by_name: string | null;
+  locked_at: string;
+  unlocked_by: string | null;
+  unlocked_by_name: string | null;
+  unlocked_at: string | null;
+  unlock_reason: string | null;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
@@ -430,6 +669,93 @@ export async function apiRequest<T>(
     throw new ApiError(envelope.message || `请求失败 (${status})`, status, envelope.code);
   }
   return envelope.data;
+}
+
+export async function apiUploadFile<T>(
+  path: string,
+  formData: FormData,
+  _retried = false,
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  const stored = getStoredTokens();
+  if (stored.accessToken) {
+    headers.Authorization = `Bearer ${stored.accessToken}`;
+  }
+  if (stored.tenantId) {
+    headers["X-Tenant-ID"] = stored.tenantId;
+  }
+
+  const { status, envelope } = await fetchEnvelope<T>(
+    path,
+    {
+      method: "POST",
+      headers,
+      body: formData,
+    },
+    30000,
+  );
+  if (status === 401 && !_retried) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      return apiUploadFile<T>(path, formData, true);
+    }
+  }
+  if (status < 200 || status >= 300 || envelope.code !== "OK" || envelope.data === null) {
+    throw new ApiError(envelope.message || `上传失败 (${status})`, status, envelope.code);
+  }
+  return envelope.data;
+}
+
+export async function apiFetchBlob(
+  path: string,
+  options: { method?: string; body?: unknown; _retried?: boolean } = {},
+): Promise<{ blob: Blob; contentType: string }> {
+  const { method = "GET", body, _retried = false } = options;
+  const headers: Record<string, string> = {};
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const stored = getStoredTokens();
+  if (stored.accessToken) {
+    headers.Authorization = `Bearer ${stored.accessToken}`;
+  }
+  if (stored.tenantId) {
+    headers["X-Tenant-ID"] = stored.tenantId;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (response.status === 401 && !_retried) {
+      const refreshed = await tryRefreshSession();
+      if (refreshed) {
+        return apiFetchBlob(path, { ...options, _retried: true });
+      }
+    }
+    if (!response.ok) {
+      let msg = `请求失败 (${response.status})`;
+      let code = "HTTP_ERROR";
+      try {
+        const errBody = (await response.json()) as ApiEnvelope<unknown>;
+        if (errBody.message) msg = errBody.message;
+        if (errBody.code) code = errBody.code;
+      } catch {
+        // 非 JSON 错误体保留默认提示
+      }
+      throw new ApiError(msg, response.status, code);
+    }
+    const contentType = response.headers.get("content-type") ?? "application/octet-stream";
+    return { blob: await response.blob(), contentType };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function fetchReadyz(): Promise<{

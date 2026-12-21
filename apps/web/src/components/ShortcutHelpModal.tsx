@@ -7,7 +7,11 @@ const SHORTCUTS = [
   { keys: "Ctrl / Cmd + K", desc: "打开全局万能搜索（功能 / 账套 / 科目 / 辅助核算）" },
   { keys: "?", desc: "打开或关闭快捷键速查浮层" },
   { keys: "Esc", desc: "关闭当前右侧抽屉、搜索窗或浮层" },
-  { keys: "Tab / Enter", desc: "在表格与期初余额输入框中快速切换（Phase 3 凭证网格全键盘）" },
+  { keys: "= / Space", desc: "凭证金额格自动补平借贷差额（支持精确整数分）" },
+  { keys: ".. / //", desc: "摘要格输入 .. 复制上一行，输入 // 复制首行摘要" },
+  { keys: "Ctrl / Cmd + S", desc: "凭证录入页快捷保存草稿" },
+  { keys: "Alt + N", desc: "凭证录入页快速新增一行分录" },
+  { keys: "Tab / Enter", desc: "在凭证网格与期初余额输入框中高速跳转" },
 ];
 
 export function ShortcutHelpModal({ open, onClose }: { open: boolean; onClose: () => void }) {
