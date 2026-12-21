@@ -68,8 +68,10 @@ def test_validate_all_seeds_passes() -> None:
     assert report_keys == {
         ("SMALL_ENTERPRISE", "BALANCE_SHEET"),
         ("SMALL_ENTERPRISE", "INCOME_STATEMENT"),
+        ("SMALL_ENTERPRISE", "CASH_FLOW"),
         ("ENTERPRISE", "BALANCE_SHEET"),
         ("ENTERPRISE", "INCOME_STATEMENT"),
+        ("ENTERPRISE", "CASH_FLOW"),
     }
 
 

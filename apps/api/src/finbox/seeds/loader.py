@@ -19,6 +19,30 @@ CashFlowFlagCode = Literal["CASH", "NON_CASH"]
 AuxTypeCode = Literal["CUSTOMER", "SUPPLIER", "DEPARTMENT", "PROJECT", "EMPLOYEE"]
 
 _FORMULA_CODE_RE = re.compile(r"(?:BAL|NET_DEBIT|NET_CREDIT)\('([0-9A-Za-z]+)'\)")
+_CF_BUCKET_RE = re.compile(r"CF\('([A-Z0-9_]+)'\)")
+
+VALID_CASH_FLOW_BUCKETS: frozenset[str] = frozenset(
+    {
+        "OP_IN_SALES",
+        "OP_IN_TAX_REFUND",
+        "OP_IN_OTHER",
+        "OP_OUT_PURCHASE",
+        "OP_OUT_PAYROLL",
+        "OP_OUT_TAX",
+        "OP_OUT_OTHER",
+        "INV_IN_DISPOSAL",
+        "INV_IN_RETURN",
+        "INV_IN_ASSET",
+        "INV_OUT_CAPEX",
+        "INV_OUT_INVEST",
+        "FIN_IN_EQUITY",
+        "FIN_IN_BORROW",
+        "FIN_OUT_REPAY",
+        "FIN_OUT_INTEREST",
+        "FIN_OUT_DIVIDEND",
+        "FIN_OUT_OTHER",
+    }
+)
 
 
 class AccountSeed(BaseModel):
@@ -221,6 +245,11 @@ def validate_all_seeds(rules_dir: Path | None = None) -> dict[str, Any]:
                 if code not in valid_codes:
                     raise ValueError(
                         f"报表模板 {tmpl.name} 第 {line.line_no} 行公式引用了不存在的科目: {code}"
+                    )
+            for bucket in _CF_BUCKET_RE.findall(line.formula):
+                if bucket not in VALID_CASH_FLOW_BUCKETS:
+                    raise ValueError(
+                        f"报表模板 {tmpl.name} 第 {line.line_no} 行引用了无效现金流分类: {bucket}"
                     )
 
     return {

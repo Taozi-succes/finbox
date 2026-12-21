@@ -19,6 +19,8 @@ const NAV_ENTRIES = [
   { label: "凭证工作台", path: "/vouchers", hint: "列表筛选、批量审过、红字冲销与套打" },
   { label: "录入记账凭证", path: "/vouchers/new", hint: "键盘流拼音搜索与自动找平" },
   { label: "期末结转与锁账", path: "/closing", hint: "结账体检、反结账与税期锁账" },
+  { label: "账簿查询（六大账簿）", path: "/ledgers", hint: "科目余额/明细/总账/序时/多栏/辅助" },
+  { label: "财务报表（三大报表）", path: "/reports", hint: "资产负债表/利润表/现金流量表与穿透" },
   { label: "新建企业账套（3 步向导）", path: "/setup", hint: "自动初始化科目与税规" },
   { label: "租户设置与成员权限", path: "/settings", hint: "账套、RBAC、配额与审计日志" },
 ];

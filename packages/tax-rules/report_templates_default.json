@@ -48,7 +48,7 @@
         { "line_no": 48, "section": "EQUITY", "label": "实收资本", "formula": "BAL('3001')", "account_codes": ["3001"] },
         { "line_no": 49, "section": "EQUITY", "label": "资本公积", "formula": "BAL('3002')", "account_codes": ["3002"] },
         { "line_no": 50, "section": "EQUITY", "label": "盈余公积", "formula": "BAL('3101')", "account_codes": ["3101"] },
-        { "line_no": 51, "section": "EQUITY", "label": "未分配利润", "formula": "BAL('3103') + BAL('3104')", "account_codes": ["3103", "3104"] },
+        { "line_no": 51, "section": "EQUITY", "label": "未分配利润", "formula": "BAL('3103') + BAL('3104') + UNCLOSED_PNL()", "account_codes": ["3103", "3104"] },
         { "line_no": 52, "section": "EQUITY_TOTAL", "label": "所有者权益合计", "formula": "SUM_LINES(48..51)", "account_codes": [] },
         { "line_no": 53, "section": "LIABILITIES_AND_EQUITY_TOTAL", "label": "负债和所有者权益总计", "formula": "LINE(47) + LINE(52)", "account_codes": [] }
       ]
@@ -120,7 +120,7 @@
         { "line_no": 51, "section": "EQUITY", "label": "实收资本", "formula": "BAL('4001')", "account_codes": ["4001"] },
         { "line_no": 52, "section": "EQUITY", "label": "资本公积", "formula": "BAL('4002')", "account_codes": ["4002"] },
         { "line_no": 53, "section": "EQUITY", "label": "盈余公积", "formula": "BAL('4101')", "account_codes": ["4101"] },
-        { "line_no": 54, "section": "EQUITY", "label": "未分配利润", "formula": "BAL('4103') + BAL('4104')", "account_codes": ["4103", "4104"] },
+        { "line_no": 54, "section": "EQUITY", "label": "未分配利润", "formula": "BAL('4103') + BAL('4104') + UNCLOSED_PNL()", "account_codes": ["4103", "4104"] },
         { "line_no": 55, "section": "EQUITY_TOTAL", "label": "所有者权益合计", "formula": "SUM_LINES(51..54)", "account_codes": [] },
         { "line_no": 56, "section": "LIABILITIES_AND_EQUITY_TOTAL", "label": "负债和所有者权益总计", "formula": "LINE(50) + LINE(55)", "account_codes": [] }
       ]
@@ -148,6 +148,71 @@
         { "line_no": 30, "section": "PROFIT", "label": "三、利润总额", "formula": "LINE(20) + LINE(21) - LINE(22)", "account_codes": [] },
         { "line_no": 31, "section": "TAX", "label": "减：所得税费用", "formula": "NET_DEBIT('6801')", "account_codes": ["6801"] },
         { "line_no": 32, "section": "PROFIT", "label": "四、净利润", "formula": "LINE(30) - LINE(31)", "account_codes": [] }
+      ]
+    },
+    {
+      "standard": "SMALL_ENTERPRISE",
+      "report_type": "CASH_FLOW",
+      "name": "小企业现金流量表（财会〔2011〕17号）",
+      "lines": [
+        { "line_no": 1, "section": "OPERATING", "label": "销售产成品、商品、提供劳务收到的现金", "formula": "CF('OP_IN_SALES')", "account_codes": [] },
+        { "line_no": 2, "section": "OPERATING", "label": "收到其他与经营活动有关的现金", "formula": "CF('OP_IN_OTHER')", "account_codes": [] },
+        { "line_no": 3, "section": "OPERATING", "label": "购买原材料、商品、接受劳务支付的现金", "formula": "CF('OP_OUT_PURCHASE')", "account_codes": [] },
+        { "line_no": 4, "section": "OPERATING", "label": "支付的职工薪酬", "formula": "CF('OP_OUT_PAYROLL')", "account_codes": [] },
+        { "line_no": 5, "section": "OPERATING", "label": "支付的税费", "formula": "CF('OP_OUT_TAX')", "account_codes": [] },
+        { "line_no": 6, "section": "OPERATING", "label": "支付其他与经营活动有关的现金", "formula": "CF('OP_OUT_OTHER')", "account_codes": [] },
+        { "line_no": 7, "section": "OPERATING", "label": "经营活动产生的现金流量净额", "formula": "LINE(1) + LINE(2) - LINE(3) - LINE(4) - LINE(5) - LINE(6)", "account_codes": [] },
+        { "line_no": 8, "section": "INVESTING", "label": "收回短期投资、长期债券投资和长期股权投资收到的现金", "formula": "CF('INV_IN_DISPOSAL')", "account_codes": [] },
+        { "line_no": 9, "section": "INVESTING", "label": "取得投资收益收到的现金", "formula": "CF('INV_IN_RETURN')", "account_codes": [] },
+        { "line_no": 10, "section": "INVESTING", "label": "处置固定资产、无形资产和其他非流动资产收回的现金净额", "formula": "CF('INV_IN_ASSET')", "account_codes": [] },
+        { "line_no": 11, "section": "INVESTING", "label": "短期投资、长期债券投资和长期股权投资支付的现金", "formula": "CF('INV_OUT_INVEST')", "account_codes": [] },
+        { "line_no": 12, "section": "INVESTING", "label": "购建固定资产、无形资产和其他非流动资产支付的现金", "formula": "CF('INV_OUT_CAPEX')", "account_codes": [] },
+        { "line_no": 13, "section": "INVESTING", "label": "投资活动产生的现金流量净额", "formula": "LINE(8) + LINE(9) + LINE(10) - LINE(11) - LINE(12)", "account_codes": [] },
+        { "line_no": 14, "section": "FINANCING", "label": "取得借款收到的现金", "formula": "CF('FIN_IN_BORROW')", "account_codes": [] },
+        { "line_no": 15, "section": "FINANCING", "label": "吸收投资者投资收到的现金", "formula": "CF('FIN_IN_EQUITY')", "account_codes": [] },
+        { "line_no": 16, "section": "FINANCING", "label": "偿还借款本金支付的现金", "formula": "CF('FIN_OUT_REPAY')", "account_codes": [] },
+        { "line_no": 17, "section": "FINANCING", "label": "偿还借款利息支付的现金", "formula": "CF('FIN_OUT_INTEREST')", "account_codes": [] },
+        { "line_no": 18, "section": "FINANCING", "label": "分配利润支付的现金", "formula": "CF('FIN_OUT_DIVIDEND')", "account_codes": [] },
+        { "line_no": 19, "section": "FINANCING", "label": "筹资活动产生的现金流量净额", "formula": "LINE(14) + LINE(15) - LINE(16) - LINE(17) - LINE(18)", "account_codes": [] },
+        { "line_no": 20, "section": "SUMMARY", "label": "四、现金净增加额", "formula": "LINE(7) + LINE(13) + LINE(19)", "account_codes": [] },
+        { "line_no": 21, "section": "SUMMARY", "label": "加：期初现金余额", "formula": "CASH_BEGIN()", "account_codes": [] },
+        { "line_no": 22, "section": "SUMMARY", "label": "五、期末现金余额", "formula": "LINE(20) + LINE(21)", "account_codes": [] }
+      ]
+    },
+    {
+      "standard": "ENTERPRISE",
+      "report_type": "CASH_FLOW",
+      "name": "企业现金流量表（企业会计准则）",
+      "lines": [
+        { "line_no": 1, "section": "OPERATING", "label": "销售商品、提供劳务收到的现金", "formula": "CF('OP_IN_SALES')", "account_codes": [] },
+        { "line_no": 2, "section": "OPERATING", "label": "收到的税费返还", "formula": "CF('OP_IN_TAX_REFUND')", "account_codes": [] },
+        { "line_no": 3, "section": "OPERATING", "label": "收到其他与经营活动有关的现金", "formula": "CF('OP_IN_OTHER')", "account_codes": [] },
+        { "line_no": 4, "section": "OPERATING", "label": "经营活动现金流入小计", "formula": "SUM_LINES(1..3)", "account_codes": [] },
+        { "line_no": 5, "section": "OPERATING", "label": "购买商品、接受劳务支付的现金", "formula": "CF('OP_OUT_PURCHASE')", "account_codes": [] },
+        { "line_no": 6, "section": "OPERATING", "label": "支付给职工以及为职工支付的现金", "formula": "CF('OP_OUT_PAYROLL')", "account_codes": [] },
+        { "line_no": 7, "section": "OPERATING", "label": "支付的各项税费", "formula": "CF('OP_OUT_TAX')", "account_codes": [] },
+        { "line_no": 8, "section": "OPERATING", "label": "支付其他与经营活动有关的现金", "formula": "CF('OP_OUT_OTHER')", "account_codes": [] },
+        { "line_no": 9, "section": "OPERATING", "label": "经营活动现金流出小计", "formula": "SUM_LINES(5..8)", "account_codes": [] },
+        { "line_no": 10, "section": "OPERATING", "label": "经营活动产生的现金流量净额", "formula": "LINE(4) - LINE(9)", "account_codes": [] },
+        { "line_no": 11, "section": "INVESTING", "label": "收回投资收到的现金", "formula": "CF('INV_IN_DISPOSAL')", "account_codes": [] },
+        { "line_no": 12, "section": "INVESTING", "label": "取得投资收益收到的现金", "formula": "CF('INV_IN_RETURN')", "account_codes": [] },
+        { "line_no": 13, "section": "INVESTING", "label": "处置固定资产、无形资产和其他长期资产收回的现金净额", "formula": "CF('INV_IN_ASSET')", "account_codes": [] },
+        { "line_no": 14, "section": "INVESTING", "label": "投资活动现金流入小计", "formula": "SUM_LINES(11..13)", "account_codes": [] },
+        { "line_no": 15, "section": "INVESTING", "label": "购建固定资产、无形资产和其他长期资产支付的现金", "formula": "CF('INV_OUT_CAPEX')", "account_codes": [] },
+        { "line_no": 16, "section": "INVESTING", "label": "投资支付的现金", "formula": "CF('INV_OUT_INVEST')", "account_codes": [] },
+        { "line_no": 17, "section": "INVESTING", "label": "投资活动现金流出小计", "formula": "SUM_LINES(15..16)", "account_codes": [] },
+        { "line_no": 18, "section": "INVESTING", "label": "投资活动产生的现金流量净额", "formula": "LINE(14) - LINE(17)", "account_codes": [] },
+        { "line_no": 19, "section": "FINANCING", "label": "吸收投资收到的现金", "formula": "CF('FIN_IN_EQUITY')", "account_codes": [] },
+        { "line_no": 20, "section": "FINANCING", "label": "取得借款收到的现金", "formula": "CF('FIN_IN_BORROW')", "account_codes": [] },
+        { "line_no": 21, "section": "FINANCING", "label": "筹资活动现金流入小计", "formula": "SUM_LINES(19..20)", "account_codes": [] },
+        { "line_no": 22, "section": "FINANCING", "label": "偿还债务支付的现金", "formula": "CF('FIN_OUT_REPAY')", "account_codes": [] },
+        { "line_no": 23, "section": "FINANCING", "label": "分配股利、利润或偿付利息支付的现金", "formula": "CF('FIN_OUT_INTEREST') + CF('FIN_OUT_DIVIDEND')", "account_codes": [] },
+        { "line_no": 24, "section": "FINANCING", "label": "支付其他与筹资活动有关的现金", "formula": "CF('FIN_OUT_OTHER')", "account_codes": [] },
+        { "line_no": 25, "section": "FINANCING", "label": "筹资活动现金流出小计", "formula": "SUM_LINES(22..24)", "account_codes": [] },
+        { "line_no": 26, "section": "FINANCING", "label": "筹资活动产生的现金流量净额", "formula": "LINE(21) - LINE(25)", "account_codes": [] },
+        { "line_no": 27, "section": "SUMMARY", "label": "四、现金及现金等价物净增加额", "formula": "LINE(10) + LINE(18) + LINE(26)", "account_codes": [] },
+        { "line_no": 28, "section": "SUMMARY", "label": "加：期初现金及现金等价物余额", "formula": "CASH_BEGIN()", "account_codes": [] },
+        { "line_no": 29, "section": "SUMMARY", "label": "五、期末现金及现金等价物余额", "formula": "LINE(27) + LINE(28)", "account_codes": [] }
       ]
     }
   ]

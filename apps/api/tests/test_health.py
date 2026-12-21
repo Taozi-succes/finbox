@@ -32,4 +32,4 @@ async def test_meta_standards_ok(api_client: AsyncClient) -> None:
     assert standards["SMALL_ENTERPRISE"]["total_accounts"] >= 85
     assert standards["ENTERPRISE"]["total_accounts"] >= 95
     assert len(body["data"]["tax_policies"]) == 6
-    assert len(body["data"]["report_templates"]) == 4
+    assert len(body["data"]["report_templates"]) == 6

@@ -491,6 +491,325 @@ export interface TransactionLockItem {
   unlock_reason: string | null;
 }
 
+export type BalanceDirection = "借" | "贷" | "平";
+export type ReportPeriodType = "MONTH" | "QUARTER" | "YTD";
+
+export interface ChronologicalLedgerRow {
+  voucher_id: string;
+  line_id: string;
+  period: string;
+  voucher_date: string;
+  voucher_word: string;
+  voucher_no: number;
+  voucher_no_display: string;
+  line_no: number;
+  status: VoucherStatus;
+  source_type: VoucherSourceType;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  summary: string;
+  aux_display: VoucherAuxDisplay[];
+  debit_amount: string;
+  credit_amount: string;
+}
+
+export interface ChronologicalLedgerResponse {
+  period_from: string;
+  period_to: string;
+  include_unposted: boolean;
+  total: number;
+  limit: number;
+  offset: number;
+  sum_debit: string;
+  sum_credit: string;
+  items: ChronologicalLedgerRow[];
+}
+
+export interface TrialBalanceLedgerRow {
+  account_id: string;
+  code: string;
+  name: string;
+  parent_id: string | null;
+  level: number;
+  category: string;
+  normal_balance: string;
+  is_leaf: boolean;
+  opening_debit: string;
+  opening_credit: string;
+  period_debit: string;
+  period_credit: string;
+  ending_debit: string;
+  ending_credit: string;
+  ytd_debit: string;
+  ytd_credit: string;
+}
+
+export interface TrialBalanceLedgerResponse {
+  period_from: string;
+  period_to: string;
+  total_opening_debit: string;
+  total_opening_credit: string;
+  total_period_debit: string;
+  total_period_credit: string;
+  total_ending_debit: string;
+  total_ending_credit: string;
+  total_ytd_debit: string;
+  total_ytd_credit: string;
+  is_opening_balanced: boolean;
+  is_period_balanced: boolean;
+  is_ending_balanced: boolean;
+  rows: TrialBalanceLedgerRow[];
+}
+
+export interface GeneralLedgerRow {
+  row_type: "OPENING" | "PERIOD_SUBTOTAL" | "YTD_SUBTOTAL";
+  period: string;
+  label: string;
+  debit_amount: string;
+  credit_amount: string;
+  direction: BalanceDirection;
+  balance: string;
+}
+
+export interface GeneralLedgerAccountBlock {
+  account_id: string;
+  code: string;
+  name: string;
+  category: string;
+  normal_balance: string;
+  rows: GeneralLedgerRow[];
+}
+
+export interface GeneralLedgerResponse {
+  period_from: string;
+  period_to: string;
+  accounts: GeneralLedgerAccountBlock[];
+}
+
+export interface SubsidiaryLedgerRow {
+  row_type: "OPENING" | "ENTRY" | "PERIOD_SUBTOTAL" | "YTD_SUBTOTAL";
+  period: string;
+  voucher_id: string | null;
+  voucher_date: string | null;
+  voucher_no_display: string | null;
+  source_type: string | null;
+  account_code: string | null;
+  account_name: string | null;
+  summary: string;
+  aux_display: VoucherAuxDisplay[];
+  debit_amount: string;
+  credit_amount: string;
+  direction: BalanceDirection;
+  balance: string;
+}
+
+export interface SubsidiaryLedgerResponse {
+  account_id: string | null;
+  account_code: string;
+  account_name: string;
+  normal_balance: string;
+  is_leaf: boolean;
+  period_from: string;
+  period_to: string;
+  aux_type: string | null;
+  aux_item_id: string | null;
+  aux_item_name: string | null;
+  opening_direction: BalanceDirection;
+  opening_balance: string;
+  total_debit: string;
+  total_credit: string;
+  ending_direction: BalanceDirection;
+  ending_balance: string;
+  rows: SubsidiaryLedgerRow[];
+}
+
+export interface MultiColumnMeta {
+  code: string;
+  name: string;
+  account_id: string;
+}
+
+export interface MultiColumnParentOption {
+  id: string;
+  code: string;
+  name: string;
+  normal_balance: string;
+}
+
+export interface MultiColumnLedgerRow {
+  row_type: "OPENING" | "ENTRY" | "PERIOD_SUBTOTAL" | "YTD_SUBTOTAL";
+  period: string;
+  voucher_id: string | null;
+  voucher_date: string | null;
+  voucher_no_display: string | null;
+  summary: string;
+  debit_amount: string;
+  credit_amount: string;
+  direction: BalanceDirection;
+  balance: string;
+  column_amounts: Record<string, string>;
+}
+
+export interface MultiColumnLedgerResponse {
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  normal_balance: string;
+  period_from: string;
+  period_to: string;
+  columns: MultiColumnMeta[];
+  available_parents: MultiColumnParentOption[];
+  rows: MultiColumnLedgerRow[];
+}
+
+export interface AuxBalanceLedgerRow {
+  aux_type: AuxType;
+  aux_item_id: string;
+  aux_code: string;
+  aux_name: string;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+  normal_balance: string;
+  opening_debit: string;
+  opening_credit: string;
+  period_debit: string;
+  period_credit: string;
+  ending_debit: string;
+  ending_credit: string;
+  ytd_debit: string;
+  ytd_credit: string;
+}
+
+export interface AuxBalanceLedgerResponse {
+  aux_type: AuxType;
+  period_from: string;
+  period_to: string;
+  total_opening_debit: string;
+  total_opening_credit: string;
+  total_period_debit: string;
+  total_period_credit: string;
+  total_ending_debit: string;
+  total_ending_credit: string;
+  rows: AuxBalanceLedgerRow[];
+}
+
+export interface BalanceSheetLine {
+  line_no: number;
+  section: string;
+  label: string;
+  formula: string;
+  account_codes: string[];
+  ending_amount: string;
+  beginning_amount: string;
+  is_subtotal: boolean;
+  is_total: boolean;
+}
+
+export interface BalanceSheetResponse {
+  standard: AccountingStandard;
+  report_name: string;
+  period: string;
+  year_start_period: string;
+  assets_lines: BalanceSheetLine[];
+  liabilities_equity_lines: BalanceSheetLine[];
+  assets_ending_total: string;
+  liabilities_equity_ending_total: string;
+  assets_beginning_total: string;
+  liabilities_equity_beginning_total: string;
+  ending_diff: string;
+  beginning_diff: string;
+  is_ending_balanced: boolean;
+  is_beginning_balanced: boolean;
+  unclosed_pnl_ending: string;
+}
+
+export interface StatementPeriodLine {
+  line_no: number;
+  section: string;
+  label: string;
+  formula: string;
+  account_codes: string[];
+  cf_buckets: string[];
+  current_amount: string;
+  ytd_amount: string;
+  is_subtotal: boolean;
+  is_total: boolean;
+}
+
+export interface IncomeStatementResponse {
+  standard: AccountingStandard;
+  report_name: string;
+  period: string;
+  period_type: ReportPeriodType;
+  current_period_label: string;
+  lines: StatementPeriodLine[];
+  current_net_profit: string;
+  ytd_net_profit: string;
+}
+
+export interface CashFlowStatementResponse {
+  standard: AccountingStandard;
+  report_name: string;
+  period: string;
+  period_type: ReportPeriodType;
+  current_period_label: string;
+  lines: StatementPeriodLine[];
+  current_net_increase: string;
+  ytd_net_increase: string;
+  current_cash_begin: string;
+  current_cash_end: string;
+  ytd_cash_begin: string;
+  ytd_cash_end: string;
+  bs_monetary_funds_ending: string;
+  cash_tie_diff: string;
+  is_cash_tied: boolean;
+}
+
+export interface CashFlowDrilldownItem {
+  voucher_id: string;
+  voucher_line_id: string;
+  period: string;
+  voucher_date: string;
+  voucher_no_display: string;
+  summary: string;
+  account_code: string;
+  account_name: string;
+  bucket: string;
+  debit_amount: string;
+  credit_amount: string;
+  cash_impact: string;
+}
+
+export interface CashFlowDrilldownResponse {
+  period: string;
+  period_type: ReportPeriodType;
+  line_no: number;
+  label: string;
+  buckets: string[];
+  total_amount: string;
+  items: CashFlowDrilldownItem[];
+}
+
+export interface ReconciliationCheckItem {
+  code: string;
+  label: string;
+  lhs_label: string;
+  lhs_amount: string;
+  rhs_label: string;
+  rhs_amount: string;
+  diff: string;
+  passed: boolean;
+  message: string;
+}
+
+export interface ReportReconciliationResponse {
+  period: string;
+  all_passed: boolean;
+  checks: ReconciliationCheckItem[];
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;

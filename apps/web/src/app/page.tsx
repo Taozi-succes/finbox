@@ -59,8 +59,8 @@ const ROADMAP: RoadmapPhase[] = [
   {
     phase: "Phase 4",
     title: "六大账簿穿透查询与公式驱动三大财务报表",
-    status: "planned",
-    summary: "报表 → 余额 → 明细 → 凭证抽屉穿透与电子税局同口径导出。",
+    status: "done",
+    summary: "报表 → 余额 → 明细 → 凭证抽屉穿透与电子税局同口径 Excel/PDF 导出。",
   },
   {
     phase: "Phase 5",
@@ -128,7 +128,7 @@ export default function HomePage() {
   const [readyzReachable, setReadyzReachable] = useState(false);
   const [readyzError, setReadyzError] = useState<string | undefined>();
   const [meta, setMeta] = useState<StandardsMeta | null>(null);
-  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 3");
+  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 4");
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -263,6 +263,26 @@ export default function HomePage() {
                   <span className="flex items-center gap-2 font-medium text-slate-800">
                     <Tags className="h-4 w-4 text-sky-600" />
                     五维辅助核算档案
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                </Link>
+                <Link
+                  href="/reports"
+                  className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs transition hover:border-emerald-400 hover:bg-emerald-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-emerald-900">
+                    <Scale className="h-4 w-4 text-emerald-600" />
+                    三大财务报表与勾稽穿透
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
+                </Link>
+                <Link
+                  href="/ledgers"
+                  className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3 text-xs transition hover:border-teal-400 hover:bg-slate-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-slate-800">
+                    <FileText className="h-4 w-4 text-teal-600" />
+                    六大账簿穿透查询
                   </span>
                   <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
                 </Link>
