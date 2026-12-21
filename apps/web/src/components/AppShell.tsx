@@ -48,8 +48,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/closing", label: "期末结转", icon: Lock },
   { href: "/ledgers", label: "账簿查询", icon: BookOpen },
   { href: "/reports", label: "财务报表", icon: BarChart3 },
-  { label: "数电票中心", icon: FileSpreadsheet, phase: "P5" },
-  { label: "银行流水", icon: Landmark, phase: "P5" },
+  { href: "/invoices", label: "数电票中心", icon: FileSpreadsheet },
+  { href: "/banking", label: "银行流水", icon: Landmark },
   { label: "固定资产", icon: Layers, phase: "P6" },
   { label: "薪酬个税", icon: Users, phase: "P6" },
   { label: "税务申报", icon: Calculator, phase: "P7" },
@@ -66,6 +66,8 @@ const FAVORITE_LABELS: Record<string, string> = {
   "/closing": "期末结转",
   "/ledgers": "账簿查询",
   "/reports": "财务报表",
+  "/invoices": "数电票中心",
+  "/banking": "银行流水",
   "/settings": "租户设置",
   "/setup": "新建账套",
 };
@@ -384,6 +386,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                         className="block rounded-lg px-3 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
                       >
                         录入记账凭证
+                      </Link>
+                    )}
+                    {canEditAux && (
+                      <Link
+                        href="/invoices"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        上传解析数电票
+                      </Link>
+                    )}
+                    {canEditAux && (
+                      <Link
+                        href="/banking"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        导入银行流水对账
                       </Link>
                     )}
                     {canCreateBook && (

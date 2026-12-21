@@ -29,7 +29,9 @@ from finbox.core.storage import (
     put_object,
     sanitize_filename,
 )
+from finbox.models.banking import BankTransaction, BankTxnStatus
 from finbox.models.book import AuxiliaryItem, Book, FiscalPeriod
+from finbox.models.invoice import Invoice, InvoiceStatus
 from finbox.models.ledger import (
     Account,
     Voucher,
@@ -607,6 +609,8 @@ async def create_voucher_draft(
     book: Book,
     actor_user_id: uuid.UUID,
     payload: CreateVoucherRequest,
+    source_type: str = VoucherSourceType.MANUAL.value,
+    source_id: uuid.UUID | None = None,
     ip_address: str | None = None,
 ) -> VoucherDetailResponse:
     period = payload.period or payload.voucher_date.strftime("%Y-%m")
@@ -617,6 +621,7 @@ async def create_voucher_draft(
         tx_date=payload.voucher_date,
         period=period,
         module="LEDGER",
+        source_type=source_type,
     )
 
     total_dr, total_cr, prepared_lines, _ = await _validate_voucher_lines(
@@ -641,7 +646,8 @@ async def create_voucher_draft(
         summary=header_summary,
         attachment_count=payload.attachment_count,
         status=VoucherStatus.DRAFT.value,
-        source_type=VoucherSourceType.MANUAL.value,
+        source_type=source_type,
+        source_id=source_id,
         total_debit=total_dr,
         total_credit=total_cr,
         created_by=actor_user_id,
@@ -669,6 +675,8 @@ async def create_voucher_draft(
             "voucher_no": format_voucher_no(voucher.voucher_word, voucher.voucher_no),
             "period": voucher.period,
             "voucher_date": voucher.voucher_date.isoformat(),
+            "source_type": source_type,
+            "source_id": str(source_id) if source_id else None,
             "total_debit": _fmt(total_dr),
             "line_count": len(prepared_lines),
         },
@@ -866,6 +874,38 @@ async def delete_voucher_draft(
         ).scalar_one_or_none()
         if orig is not None:
             orig.is_reversed = False
+
+    if voucher.source_type == VoucherSourceType.INVOICE.value:
+        linked_invoices = (
+            await db.execute(
+                select(Invoice).where(Invoice.voucher_id == voucher.id).with_for_update()
+            )
+        ).scalars().all()
+        for inv in linked_invoices:
+            inv.voucher_id = None
+            if inv.status == InvoiceStatus.VOUCHERED.value:
+                inv.status = InvoiceStatus.PENDING.value
+
+    if voucher.source_type == VoucherSourceType.BANKING.value:
+        linked_txns = (
+            await db.execute(
+                select(BankTransaction)
+                .where(BankTransaction.voucher_id == voucher.id)
+                .with_for_update()
+            )
+        ).scalars().all()
+        for txn in linked_txns:
+            txn.voucher_id = None
+            txn.is_reconciled = False
+            txn.reconciled_period = None
+            if txn.transfer_pair_id is not None:
+                txn.status = BankTxnStatus.INTERNAL_TRANSFER.value
+            elif txn.matched_invoice_id is not None or txn.matched_aux_item_id is not None:
+                txn.status = BankTxnStatus.MATCHED.value
+            elif txn.target_account_code:
+                txn.status = BankTxnStatus.CLASSIFIED.value
+            else:
+                txn.status = BankTxnStatus.IMPORTED.value
 
     await db.delete(voucher)
     await db.flush()

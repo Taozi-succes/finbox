@@ -21,6 +21,8 @@ const NAV_ENTRIES = [
   { label: "期末结转与锁账", path: "/closing", hint: "结账体检、反结账与税期锁账" },
   { label: "账簿查询（六大账簿）", path: "/ledgers", hint: "科目余额/明细/总账/序时/多栏/辅助" },
   { label: "财务报表（三大报表）", path: "/reports", hint: "资产负债表/利润表/现金流量表与穿透" },
+  { label: "数电票中心", path: "/invoices", hint: "XML/PDF/OFD 批量解析、防重核验与生凭证" },
+  { label: "银行流水与余额调节表", path: "/banking", hint: "5步状态机、规则归类、互转排除与调节表" },
   { label: "新建企业账套（3 步向导）", path: "/setup", hint: "自动初始化科目与税规" },
   { label: "租户设置与成员权限", path: "/settings", hint: "账套、RBAC、配额与审计日志" },
 ];

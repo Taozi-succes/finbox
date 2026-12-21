@@ -810,6 +810,238 @@ export interface ReportReconciliationResponse {
   checks: ReconciliationCheckItem[];
 }
 
+export type InvoiceDirection = "INPUT" | "OUTPUT";
+export type InvoiceType = "VAT_SPECIAL" | "VAT_NORMAL" | "DIGITAL_SPECIAL" | "DIGITAL_NORMAL";
+export type InvoiceFileFormat = "XML" | "PDF" | "OFD" | "MANUAL";
+export type InvoiceTitleCheckStatus = "PASS" | "WARN" | "MISMATCH";
+export type InvoiceStatus = "PENDING" | "VOUCHERED" | "VOIDED";
+
+export interface InvoiceItemLine {
+  id: string;
+  line_no: number;
+  goods_name: string;
+  specification: string;
+  unit: string;
+  quantity: string | null;
+  unit_price: string | null;
+  amount: string;
+  tax_rate: string | null;
+  tax_amount: string;
+}
+
+export interface InvoiceSummaryItem {
+  id: string;
+  direction: InvoiceDirection;
+  invoice_type: InvoiceType;
+  invoice_no: string;
+  invoice_code: string;
+  issue_date: string;
+  period: string;
+  buyer_name: string;
+  buyer_tax_no: string;
+  seller_name: string;
+  seller_tax_no: string;
+  amount_excl_tax: string;
+  tax_rate: string | null;
+  tax_amount: string;
+  total_amount: string;
+  is_red_letter: boolean;
+  title_check_status: InvoiceTitleCheckStatus;
+  title_check_message: string;
+  file_format: InvoiceFileFormat;
+  file_name: string | null;
+  file_size: number;
+  file_sha256: string | null;
+  status: InvoiceStatus;
+  suggested_account_code: string | null;
+  suggested_account_reason: string;
+  suggested_confidence: string | null;
+  aux_type: string | null;
+  aux_item_id: string | null;
+  voucher_id: string | null;
+  voucher_no_display: string | null;
+  voucher_status: string | null;
+  created_at: string;
+}
+
+export interface InvoiceDetail extends InvoiceSummaryItem {
+  remark: string;
+  parsed_payload: Record<string, unknown>;
+  items: InvoiceItemLine[];
+  updated_at: string;
+}
+
+export interface InvoiceListPage {
+  total: number;
+  limit: number;
+  offset: number;
+  sum_amount_excl_tax: string;
+  sum_tax_amount: string;
+  sum_total_amount: string;
+  pending_count: number;
+  vouchered_count: number;
+  mismatch_count: number;
+  items: InvoiceSummaryItem[];
+}
+
+export interface InvoiceUploadItemResult {
+  file_name: string;
+  success: boolean;
+  invoice_id: string | null;
+  invoice_no: string | null;
+  direction: string | null;
+  title_check_status: string | null;
+  error_code: string | null;
+  message: string | null;
+}
+
+export interface InvoiceBatchUploadResponse {
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: InvoiceUploadItemResult[];
+}
+
+export interface AdapterStatusInfo {
+  ocr: { name: string; configured: boolean; description: string };
+  ai_recommender: { name: string; configured: boolean; description: string };
+}
+
+export type BankTxnDirection = "IN" | "OUT";
+export type BankTxnStatus =
+  | "IMPORTED"
+  | "CLASSIFIED"
+  | "MATCHED"
+  | "INTERNAL_TRANSFER"
+  | "VOUCHERED"
+  | "IGNORED";
+
+export interface BankAccountItem {
+  id: string;
+  bank_name: string;
+  account_name: string;
+  account_no: string;
+  account_id: string;
+  account_code: string;
+  account_name_ledger: string;
+  opening_bank_balance: string;
+  currency: string;
+  is_active: boolean;
+  txn_count: number;
+  created_at: string;
+}
+
+export interface BankRuleItem {
+  id: string;
+  name: string;
+  priority: number;
+  direction: "IN" | "OUT" | "BOTH";
+  match_field: "COUNTERPARTY" | "SUMMARY" | "BOTH";
+  match_keyword: string;
+  target_account_code: string;
+  aux_type: string | null;
+  aux_item_id: string | null;
+  is_internal_transfer: boolean;
+  summary_template: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface BankTxnItem {
+  id: string;
+  bank_account_id: string;
+  bank_account_name: string;
+  txn_date: string;
+  period: string;
+  direction: BankTxnDirection;
+  amount: string;
+  balance_after: string | null;
+  counterparty_name: string;
+  counterparty_account: string;
+  summary: string;
+  bank_serial_no: string;
+  source_file_name: string | null;
+  status: BankTxnStatus;
+  rule_id: string | null;
+  rule_name: string | null;
+  target_account_code: string | null;
+  matched_invoice_id: string | null;
+  matched_invoice_no: string | null;
+  matched_aux_type: string | null;
+  matched_aux_item_id: string | null;
+  transfer_pair_id: string | null;
+  voucher_id: string | null;
+  voucher_no_display: string | null;
+  voucher_status: string | null;
+  match_note: string;
+  is_reconciled: boolean;
+  reconciled_period: string | null;
+  created_at: string;
+}
+
+export interface BankTxnListPage {
+  total: number;
+  limit: number;
+  offset: number;
+  sum_in: string;
+  sum_out: string;
+  status_counts: Record<string, number>;
+  items: BankTxnItem[];
+}
+
+export interface BankImportResponse {
+  bank_account_id: string;
+  file_name: string;
+  bank_preset: string;
+  total_rows: number;
+  imported_count: number;
+  duplicate_count: number;
+  failed_count: number;
+  detected_columns: Record<string, string>;
+  errors: { row_no?: number; message?: string }[];
+}
+
+export interface BankStepSummaryResponse {
+  step: string;
+  processed: number;
+  updated: number;
+  details: Record<string, number>;
+}
+
+export interface ReconciliationUnmatchedItem {
+  item_id: string;
+  txn_date: string;
+  counterparty_or_summary: string;
+  reference_no: string;
+  amount: string;
+  status: string;
+}
+
+export interface BankReconciliationResponse {
+  bank_account_id: string;
+  bank_name: string;
+  account_name: string;
+  account_no: string;
+  ledger_account_code: string;
+  ledger_account_name: string;
+  period: string;
+  book_ending_balance: string;
+  bank_ending_balance: string;
+  bank_in_not_book_items: ReconciliationUnmatchedItem[];
+  bank_out_not_book_items: ReconciliationUnmatchedItem[];
+  book_in_not_bank_items: ReconciliationUnmatchedItem[];
+  book_out_not_bank_items: ReconciliationUnmatchedItem[];
+  bank_in_not_book_total: string;
+  bank_out_not_book_total: string;
+  book_in_not_bank_total: string;
+  book_out_not_bank_total: string;
+  adjusted_book_balance: string;
+  adjusted_bank_balance: string;
+  diff: string;
+  opening_diff: string;
+  is_balanced: boolean;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;

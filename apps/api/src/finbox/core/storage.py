@@ -40,6 +40,28 @@ def build_voucher_attachment_key(
     return f"tenants/{tenant_id}/books/{book_id}/vouchers/{voucher_id}/{attachment_id}_{safe}"
 
 
+def build_invoice_file_key(
+    tenant_id: uuid.UUID,
+    book_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    file_name: str,
+) -> str:
+    """生成隔离到租户/账套/发票维度的原件对象存储键。"""
+    safe = sanitize_filename(file_name)
+    return f"tenants/{tenant_id}/books/{book_id}/invoices/{invoice_id}_{safe}"
+
+
+def build_bank_statement_key(
+    tenant_id: uuid.UUID,
+    book_id: uuid.UUID,
+    batch_id: uuid.UUID,
+    file_name: str,
+) -> str:
+    """生成隔离到租户/账套/银行流水批次维度的原件对象存储键。"""
+    safe = sanitize_filename(file_name)
+    return f"tenants/{tenant_id}/books/{book_id}/banking/{batch_id}_{safe}"
+
+
 def _object_url(key: str) -> str:
     settings = get_settings()
     endpoint = settings.s3_endpoint_url.rstrip("/")

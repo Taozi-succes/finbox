@@ -2,9 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, ExternalLink, Paperclip, Printer } from "lucide-react";
+import { Download, ExternalLink, FileSpreadsheet, Landmark, Paperclip, Printer } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
-import { ApiError, apiFetchBlob, apiRequest, type VoucherDetail } from "@/lib/api";
+import {
+  ApiError,
+  apiFetchBlob,
+  apiRequest,
+  type BankTxnItem,
+  type InvoiceDetail,
+  type VoucherDetail,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatFileSize, formatMoneyStr } from "@/lib/money";
 
@@ -38,21 +45,45 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [printHtml, setPrintHtml] = useState<string | null>(null);
+  const [sourceInvoice, setSourceInvoice] = useState<InvoiceDetail | null>(null);
+  const [sourceTxn, setSourceTxn] = useState<BankTxnItem | null>(null);
 
   useEffect(() => {
     if (!open || !voucherId || !activeBookId) {
       setDetail(null);
       setPrintHtml(null);
       setError(null);
+      setSourceInvoice(null);
+      setSourceTxn(null);
       return;
     }
     let cancelled = false;
     setLoading(true);
     setError(null);
     setPrintHtml(null);
+    setSourceInvoice(null);
+    setSourceTxn(null);
     apiRequest<VoucherDetail>(`/books/${activeBookId}/vouchers/${voucherId}`)
       .then((res) => {
-        if (!cancelled) setDetail(res);
+        if (cancelled) return;
+        setDetail(res);
+        if (res.source_id && res.source_type === "INVOICE") {
+          apiRequest<InvoiceDetail>(`/books/${activeBookId}/invoices/${res.source_id}`)
+            .then((inv) => {
+              if (!cancelled) setSourceInvoice(inv);
+            })
+            .catch(() => {
+              // 静默忽略非关键源单加载失败
+            });
+        } else if (res.source_id && res.source_type === "BANKING") {
+          apiRequest<BankTxnItem>(`/books/${activeBookId}/banking/transactions/${res.source_id}`)
+            .then((txn) => {
+              if (!cancelled) setSourceTxn(txn);
+            })
+            .catch(() => {
+              // 静默忽略非关键源单加载失败
+            });
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -66,6 +97,25 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
       cancelled = true;
     };
   }, [open, voucherId, activeBookId]);
+
+  const handleDownloadInvoiceOriginal = async () => {
+    if (!activeBookId || !sourceInvoice) return;
+    try {
+      const { blob } = await apiFetchBlob(
+        `/books/${activeBookId}/invoices/${sourceInvoice.id}/original`,
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download =
+        sourceInvoice.file_name ||
+        `${sourceInvoice.invoice_no}.${sourceInvoice.file_format.toLowerCase()}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "下载发票原件失败");
+    }
+  };
 
   const handlePrintPreview = async () => {
     if (!activeBookId || !detail) return;
@@ -165,6 +215,64 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
             )}
             <span className="text-slate-500">附单据 {detail.attachment_count} 张</span>
           </div>
+
+          {sourceInvoice && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 text-teal-900">
+                <FileSpreadsheet className="h-4 w-4 shrink-0 text-teal-600" />
+                <div>
+                  <div className="font-medium">
+                    源单追溯：数电票 {sourceInvoice.invoice_no}（
+                    {sourceInvoice.direction === "OUTPUT" ? "销项" : "进项"} ·{" "}
+                    {sourceInvoice.file_format}）
+                  </div>
+                  <div className="text-[11px] text-teal-700">
+                    开票日 {sourceInvoice.issue_date} ·{" "}
+                    {sourceInvoice.direction === "OUTPUT"
+                      ? sourceInvoice.buyer_name
+                      : sourceInvoice.seller_name}{" "}
+                    · 价税合计 ¥{formatMoneyStr(sourceInvoice.total_amount)}
+                  </div>
+                </div>
+              </div>
+              {sourceInvoice.file_name && (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadInvoiceOriginal()}
+                  className="inline-flex items-center gap-1 rounded border border-teal-300 bg-white px-2.5 py-1 text-[11px] font-medium text-teal-800 hover:bg-teal-50"
+                >
+                  <Download className="h-3 w-3" />
+                  下载原件
+                </button>
+              )}
+            </div>
+          )}
+
+          {sourceTxn && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 text-sky-900">
+                <Landmark className="h-4 w-4 shrink-0 text-sky-600" />
+                <div>
+                  <div className="font-medium">
+                    源单追溯：银行流水（{sourceTxn.direction === "IN" ? "收款" : "付款"} ¥
+                    {formatMoneyStr(sourceTxn.amount)}）
+                  </div>
+                  <div className="text-[11px] text-sky-700">
+                    {sourceTxn.txn_date} · {sourceTxn.bank_account_name} · 对方{" "}
+                    {sourceTxn.counterparty_name || "-"} · 流水号{" "}
+                    {sourceTxn.bank_serial_no || "-"}
+                  </div>
+                </div>
+              </div>
+              <Link
+                href="/banking"
+                className="inline-flex items-center gap-1 rounded border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-800 hover:bg-sky-50"
+              >
+                前往银行流水
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+          )}
 
           <div className="overflow-hidden rounded-lg border border-slate-200">
             <table className="w-full border-collapse text-xs">
