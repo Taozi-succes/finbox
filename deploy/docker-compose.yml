@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:17.10
+    container_name: finbox-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-finbox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-finbox_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-finbox}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - finbox_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-finbox} -d ${POSTGRES_DB:-finbox}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: finbox-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - finbox_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  storage:
+    image: chrislusf/seaweedfs@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
+    container_name: finbox-storage
+    restart: unless-stopped
+    command: ["mini", "-dir=/data", "-bucket=finbox-attachments", "-master.telemetry=false"]
+    ports:
+      - "127.0.0.1:19000:8333"
+      - "127.0.0.1:19001:23646"
+    volumes:
+      - finbox_storagedata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9333/cluster/status"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  finbox_pgdata:
+  finbox_redisdata:
+  finbox_storagedata:
