@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -13,6 +14,8 @@ from finbox.core.database import dispose_engine
 from finbox.core.health import router as health_router
 from finbox.core.logging import RequestContextMiddleware, configure_logging
 from finbox.core.responses import AppException, get_request_id
+from finbox.modules.auth.router import router as auth_router
+from finbox.modules.tenant.router import audit_router, books_router, tenants_router
 
 
 @asynccontextmanager
@@ -57,17 +60,22 @@ def create_app() -> FastAPI:
     async def handle_validation_exception(
         _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
+        safe_errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
         return JSONResponse(
             status_code=422,
             content={
                 "code": "REQUEST_VALIDATION_ERROR",
                 "message": "请求参数校验失败",
-                "data": {"errors": exc.errors()},
+                "data": {"errors": safe_errors},
                 "request_id": get_request_id(),
             },
         )
 
     app.include_router(health_router, prefix="/api/v1")
+    app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(tenants_router, prefix="/api/v1")
+    app.include_router(books_router, prefix="/api/v1")
+    app.include_router(audit_router, prefix="/api/v1")
     return app
 
 

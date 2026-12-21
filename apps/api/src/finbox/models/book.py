@@ -104,6 +104,12 @@ class Book(Base, UUIDMixin, TimestampMixin):
     base_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="CNY")
     region_code: Mapped[str] = mapped_column(String(12), nullable=False, default="310000")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default=BookStatus.ACTIVE.value)
+    opening_balanced: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    opening_locked: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
 
 class FiscalPeriod(Base, UUIDMixin, TenantBookMixin, TimestampMixin):

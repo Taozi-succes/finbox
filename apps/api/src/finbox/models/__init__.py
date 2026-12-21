@@ -1,6 +1,7 @@
 """FinBox 领域模型汇总导出（供 Alembic 自动发现元数据）。"""
 
 from finbox.models.audit import AuditLog
+from finbox.models.auth import IdempotencyRecord, RefreshToken
 from finbox.models.book import (
     AccountingStandard,
     AuxiliaryItem,
@@ -37,10 +38,12 @@ __all__ = [
     "BookStatus",
     "CashFlowFlag",
     "FiscalPeriod",
+    "IdempotencyRecord",
     "MemberRole",
     "NormalBalance",
     "PeriodAccountBalance",
     "PeriodStatus",
+    "RefreshToken",
     "TaxPolicyVersion",
     "TaxpayerType",
     "Tenant",

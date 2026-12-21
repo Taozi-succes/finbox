@@ -129,3 +129,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
+
+
+# 在基类与 TenantBookMixin 定义完成后注册全局 ORM 租户/账套隔离监听器
+import finbox.core.scope  # noqa: E402, F401

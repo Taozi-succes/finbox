@@ -35,12 +35,18 @@ Tenant（租户/购买主体）
 
 所有账套级业务表强制包含 `tenant_id` 与 `book_id` 复合索引及外键。在 Phase 2 接入认证后，统一通过请求级上下文注入租户与账套范围，杜绝跨客户串账风险。
 
-## 4. 四大核心底座
+## 4. 六大核心工程底座
 
-1. **不可变复式记账总账引擎**：`vouchers` 与 `voucher_lines` 通过数据库 CHECK 约束守住借贷必平、单边发生额与非负铁律；过账在同一事务内增量维护 `period_account_balances`（以 `aux_hash` 区分科目总余额与辅助核算维度余额）。
-2. **公式驱动报表引擎**：报表行次与取数公式外置在 `packages/tax-rules/report_templates_default.json`，不硬编码科目号，同时支持双准则与企业自定义末级科目。
-3. **版本化财税规则引擎**：`tax_policy_versions` 表按 `policy_code + version + effective_from/to` 存贮政策 JSONB 参数，确保税收政策变更后历史申报仍可准确复现。
-4. **安全与可审计设计**：
-   - 枚举字段采用 `VARCHAR(32)` + 显式数据库 `CHECK` 约束，避免后续商业化演进时的 `ALTER TYPE` 锁表风险。
-   - `audit_logs` 为只追加审计日志，记录每次关键财务变更的前后快照、操作者与来源 IP。
-   - 扩展适配器预留：`OCR/AI` 识票与第三方开票/税务直连平台（如乐企服务商）通过抽象接口解耦，后续有资质直接插拔。
+1. **全局 ORM 租户/账套隔离作用域（`TenantBookScope`）**：通过 SQLAlchemy 2.0 `do_orm_execute` 全局事件拦截器 + `ContextVar`，自动为所有带 `TenantBookMixin` 的模型（及 `Book`/`TenantMember`）注入 `tenant_id` 与 `book_id` 条件，从底层杜绝手写查询漏传条件造成的跨客户串账。
+2. **写操作强幂等底座（`Idempotency-Key`）**：通过 `idempotency_keys` 持久化表与 `execute_idempotent` 辅助层，支持建账、凭证录入/过账、期初保存、批量导票等核心写接口防重放与请求体指纹冲突检测。
+3. **商业化特性门控与配额（`FeatureGuard`）**：统一在 `core/features.py` 维护套餐能力矩阵（`FREE / STARTER / PRO / ENTERPRISE / ON_PREMISE`），以 `require_feature`、账套/成员配额守卫及前端门控组件驱动商业售卖，无需散落 `if plan == ...`。
+4. **不可变复式记账总账与独立锁账（`TransactionsLocking`）**：`vouchers` 与 `voucher_lines` 通过数据库 CHECK 约束守住借贷必平、单边发生额与非负铁律；过账在同一事务内增量维护 `period_account_balances`；后续结合期间结账与按税期/模块锁账防止已申报期间被反改。
+5. **公式驱动报表与版本化财税规则引擎**：报表行次与取数公式外置在 `packages/tax-rules/report_templates_default.json`；`tax_policy_versions` 表按 `policy_code + version + effective_from/to` 存贮政策 JSONB 参数，确保税收政策变更后历史申报仍可准确复现。
+6. **银行流水 5 步状态机与统一批量/打印框架**：
+   - Phase 5 银行流水按 **导入 → 规则自动归类 → 智能匹配发票/往来 → 内部互转排除 → 期末银行余额调节表** 推进。
+   - Phase 3/4 统一异步批量动作（带逐条失败报告）与标准化 HTML → PDF 凭证/报表打印。
+   - 枚举字段采用 `VARCHAR(32)` + 显式数据库 `CHECK` 约束；`audit_logs` 为只追加审计日志；预留 `OCR/AI` 识票与第三方开票/税务直连平台适配器。
+
+## 5. UI/UX 设计与交互规范
+
+详见 [UI_UX_SPEC.md](UI_UX_SPEC.md)（右侧抽屉穿透、`Ctrl+K` 万能搜索、`+ 快捷新建`、多账套切换与收藏夹、3 步冷启动向导、去卡片化高密度表格与吸底合计条）。
