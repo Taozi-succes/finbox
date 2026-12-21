@@ -29,6 +29,12 @@ from finbox.core.storage import (
     put_object,
     sanitize_filename,
 )
+from finbox.models.asset import (
+    DepreciationRecord,
+    FixedAsset,
+    FixedAssetChange,
+    FixedAssetStatus,
+)
 from finbox.models.banking import BankTransaction, BankTxnStatus
 from finbox.models.book import AuxiliaryItem, Book, FiscalPeriod
 from finbox.models.invoice import Invoice, InvoiceStatus
@@ -40,6 +46,7 @@ from finbox.models.ledger import (
     VoucherSourceType,
     VoucherStatus,
 )
+from finbox.models.payroll import PayrollRun, PayrollRunStatus
 from finbox.models.tenant import Tenant, User
 from finbox.modules.ledger.balance_service import apply_voucher_to_balances, compute_aux_hash
 from finbox.modules.ledger.locks_service import assert_not_locked, period_date_bounds
@@ -906,6 +913,89 @@ async def delete_voucher_draft(
                 txn.status = BankTxnStatus.CLASSIFIED.value
             else:
                 txn.status = BankTxnStatus.IMPORTED.value
+
+    if voucher.source_type == VoucherSourceType.ASSET.value:
+        dep_recs = (
+            await db.execute(
+                select(DepreciationRecord)
+                .where(DepreciationRecord.voucher_id == voucher.id)
+                .with_for_update()
+            )
+        ).scalars().all()
+        if dep_recs:
+            for rec in dep_recs:
+                later = (
+                    await db.execute(
+                        select(DepreciationRecord.id).where(
+                            DepreciationRecord.asset_id == rec.asset_id,
+                            DepreciationRecord.period > rec.period,
+                        ).limit(1)
+                    )
+                ).scalar_one_or_none()
+                if later is not None:
+                    raise ConflictAppError(
+                        "存在更晚期间的折旧记录，请先回滚最新一期折旧凭证",
+                        error_code="ASSET_LATER_DEPRECIATION_EXISTS",
+                    )
+            for rec in dep_recs:
+                asset = (
+                    await db.execute(
+                        select(FixedAsset)
+                        .where(FixedAsset.id == rec.asset_id)
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+                if asset is not None:
+                    asset.accumulated_depreciation = max(
+                        ZERO_MONEY,
+                        to_money(asset.accumulated_depreciation)
+                        - to_money(rec.depreciation_amount),
+                    )
+                    asset.depreciated_months = max(0, asset.depreciated_months - 1)
+                    if asset.status == FixedAssetStatus.FULLY_DEPRECIATED.value:
+                        asset.status = FixedAssetStatus.ACTIVE.value
+                await db.delete(rec)
+
+        disp_assets = (
+            await db.execute(
+                select(FixedAsset)
+                .where(FixedAsset.disposal_voucher_id == voucher.id)
+                .with_for_update()
+            )
+        ).scalars().all()
+        for a in disp_assets:
+            a.disposal_voucher_id = None
+
+        ch_rows = (
+            await db.execute(
+                select(FixedAssetChange)
+                .where(FixedAssetChange.voucher_id == voucher.id)
+                .with_for_update()
+            )
+        ).scalars().all()
+        for ch in ch_rows:
+            ch.voucher_id = None
+
+    if voucher.source_type == VoucherSourceType.PAYROLL.value:
+        linked_runs = (
+            await db.execute(
+                select(PayrollRun)
+                .where(
+                    or_(
+                        PayrollRun.accrual_voucher_id == voucher.id,
+                        PayrollRun.payment_voucher_id == voucher.id,
+                    )
+                )
+                .with_for_update()
+            )
+        ).scalars().all()
+        for run in linked_runs:
+            if run.accrual_voucher_id == voucher.id:
+                run.accrual_voucher_id = None
+            if run.payment_voucher_id == voucher.id:
+                run.payment_voucher_id = None
+                if run.status == PayrollRunStatus.PAID.value:
+                    run.status = PayrollRunStatus.CONFIRMED.value
 
     await db.delete(voucher)
     await db.flush()

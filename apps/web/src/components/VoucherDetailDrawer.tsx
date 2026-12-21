@@ -2,14 +2,25 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Download, ExternalLink, FileSpreadsheet, Landmark, Paperclip, Printer } from "lucide-react";
+import {
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
+  Landmark,
+  Layers,
+  Paperclip,
+  Printer,
+  Users,
+} from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import {
   ApiError,
   apiFetchBlob,
   apiRequest,
+  type AssetVoucherSourceSummary,
   type BankTxnItem,
   type InvoiceDetail,
+  type PayrollRunDetail,
   type VoucherDetail,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -47,6 +58,8 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
   const [printHtml, setPrintHtml] = useState<string | null>(null);
   const [sourceInvoice, setSourceInvoice] = useState<InvoiceDetail | null>(null);
   const [sourceTxn, setSourceTxn] = useState<BankTxnItem | null>(null);
+  const [sourceAsset, setSourceAsset] = useState<AssetVoucherSourceSummary | null>(null);
+  const [sourcePayroll, setSourcePayroll] = useState<PayrollRunDetail | null>(null);
 
   useEffect(() => {
     if (!open || !voucherId || !activeBookId) {
@@ -55,6 +68,8 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
       setError(null);
       setSourceInvoice(null);
       setSourceTxn(null);
+      setSourceAsset(null);
+      setSourcePayroll(null);
       return;
     }
     let cancelled = false;
@@ -63,6 +78,8 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
     setPrintHtml(null);
     setSourceInvoice(null);
     setSourceTxn(null);
+    setSourceAsset(null);
+    setSourcePayroll(null);
     apiRequest<VoucherDetail>(`/books/${activeBookId}/vouchers/${voucherId}`)
       .then((res) => {
         if (cancelled) return;
@@ -79,6 +96,24 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
           apiRequest<BankTxnItem>(`/books/${activeBookId}/banking/transactions/${res.source_id}`)
             .then((txn) => {
               if (!cancelled) setSourceTxn(txn);
+            })
+            .catch(() => {
+              // 静默忽略非关键源单加载失败
+            });
+        } else if (res.source_id && res.source_type === "ASSET") {
+          apiRequest<AssetVoucherSourceSummary>(
+            `/books/${activeBookId}/assets/source-summary/${res.source_id}`,
+          )
+            .then((a) => {
+              if (!cancelled) setSourceAsset(a);
+            })
+            .catch(() => {
+              // 静默忽略非关键源单加载失败
+            });
+        } else if (res.source_id && res.source_type === "PAYROLL") {
+          apiRequest<PayrollRunDetail>(`/books/${activeBookId}/payroll/runs/${res.source_id}`)
+            .then((p) => {
+              if (!cancelled) setSourcePayroll(p);
             })
             .catch(() => {
               // 静默忽略非关键源单加载失败
@@ -269,6 +304,50 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
                 className="inline-flex items-center gap-1 rounded border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-800 hover:bg-sky-50"
               >
                 前往银行流水
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+          )}
+
+          {sourceAsset && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 text-amber-900">
+                <Layers className="h-4 w-4 shrink-0 text-amber-600" />
+                <div>
+                  <div className="font-medium">源单追溯：{sourceAsset.title}</div>
+                  <div className="text-[11px] text-amber-700">{sourceAsset.subtitle}</div>
+                </div>
+              </div>
+              <Link
+                href="/assets"
+                className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50"
+              >
+                前往固定资产
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+          )}
+
+          {sourcePayroll && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 text-emerald-900">
+                <Users className="h-4 w-4 shrink-0 text-emerald-600" />
+                <div>
+                  <div className="font-medium">
+                    源单追溯：{sourcePayroll.period} 工资表（{sourcePayroll.employee_count} 人）
+                  </div>
+                  <div className="text-[11px] text-emerald-700">
+                    应发 ¥{formatMoneyStr(sourcePayroll.total_gross_pay)} · 个税 ¥
+                    {formatMoneyStr(sourcePayroll.total_iit)} · 实发 ¥
+                    {formatMoneyStr(sourcePayroll.total_net_pay)}
+                  </div>
+                </div>
+              </div>
+              <Link
+                href="/payroll"
+                className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-50"
+              >
+                前往薪酬个税
                 <ExternalLink className="h-3 w-3" />
               </Link>
             </div>

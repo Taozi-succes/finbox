@@ -71,8 +71,8 @@ const ROADMAP: RoadmapPhase[] = [
   {
     phase: "Phase 6",
     title: "固定资产折旧与薪酬个税中心",
-    status: "planned",
-    summary: "自动计提折旧、累计预扣七级算税与自然人扣缴端导入包导出。",
+    status: "done",
+    summary: "固定资产卡片/处置/自动计提折旧、累计预扣七级算税与自然人扣缴端导出。",
   },
   {
     phase: "Phase 7",
@@ -128,7 +128,7 @@ export default function HomePage() {
   const [readyzReachable, setReadyzReachable] = useState(false);
   const [readyzError, setReadyzError] = useState<string | undefined>();
   const [meta, setMeta] = useState<StandardsMeta | null>(null);
-  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 5");
+  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 6");
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -307,6 +307,26 @@ export default function HomePage() {
                   <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
                 </Link>
                 <Link
+                  href="/assets"
+                  className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs transition hover:border-emerald-400 hover:bg-emerald-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-emerald-900">
+                    <FileText className="h-4 w-4 text-emerald-600" />
+                    固定资产（卡片/折旧/清理）
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
+                </Link>
+                <Link
+                  href="/payroll"
+                  className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs transition hover:border-emerald-400 hover:bg-emerald-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-emerald-900">
+                    <Scale className="h-4 w-4 text-emerald-600" />
+                    薪酬个税（社保/累计预扣/导出）
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
+                </Link>
+                <Link
                   href="/opening-balances"
                   className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3 text-xs transition hover:border-teal-400 hover:bg-slate-50"
                 >
@@ -370,7 +390,7 @@ export default function HomePage() {
                   : "--"}
               </div>
               <div className="num mt-0.5 text-[11px] text-slate-500">
-                端口 15432 · 21 张核心财务与安全表
+                端口 15432 · 27 张核心财务与安全表
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4">

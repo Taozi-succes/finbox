@@ -1,5 +1,14 @@
 """FinBox 领域模型汇总导出（供 Alembic 自动发现元数据）。"""
 
+from finbox.models.asset import (
+    AssetCategory,
+    AssetChangeType,
+    DepreciationMethod,
+    DepreciationRecord,
+    FixedAsset,
+    FixedAssetChange,
+    FixedAssetStatus,
+)
 from finbox.models.audit import AuditLog
 from finbox.models.auth import IdempotencyRecord, RefreshToken
 from finbox.models.banking import (
@@ -45,6 +54,13 @@ from finbox.models.ledger import (
     VoucherSourceType,
     VoucherStatus,
 )
+from finbox.models.payroll import (
+    Employee,
+    EmployeeStatus,
+    PayrollItem,
+    PayrollRun,
+    PayrollRunStatus,
+)
 from finbox.models.tax import TaxPolicyVersion
 from finbox.models.tenant import MemberRole, Tenant, TenantMember, TenantPlan, TenantStatus, User
 
@@ -52,6 +68,8 @@ __all__ = [
     "Account",
     "AccountCategory",
     "AccountingStandard",
+    "AssetCategory",
+    "AssetChangeType",
     "AuditLog",
     "AuxType",
     "AuxiliaryItem",
@@ -65,7 +83,14 @@ __all__ = [
     "Book",
     "BookStatus",
     "CashFlowFlag",
+    "DepreciationMethod",
+    "DepreciationRecord",
+    "Employee",
+    "EmployeeStatus",
     "FiscalPeriod",
+    "FixedAsset",
+    "FixedAssetChange",
+    "FixedAssetStatus",
     "IdempotencyRecord",
     "Invoice",
     "InvoiceDirection",
@@ -77,6 +102,9 @@ __all__ = [
     "LockModule",
     "MemberRole",
     "NormalBalance",
+    "PayrollItem",
+    "PayrollRun",
+    "PayrollRunStatus",
     "PeriodAccountBalance",
     "PeriodStatus",
     "RefreshToken",

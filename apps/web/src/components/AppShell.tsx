@@ -50,8 +50,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/reports", label: "财务报表", icon: BarChart3 },
   { href: "/invoices", label: "数电票中心", icon: FileSpreadsheet },
   { href: "/banking", label: "银行流水", icon: Landmark },
-  { label: "固定资产", icon: Layers, phase: "P6" },
-  { label: "薪酬个税", icon: Users, phase: "P6" },
+  { href: "/assets", label: "固定资产", icon: Layers },
+  { href: "/payroll", label: "薪酬个税", icon: Users },
   { label: "税务申报", icon: Calculator, phase: "P7" },
   { href: "/settings", label: "租户与设置", icon: Settings },
 ];
@@ -68,6 +68,8 @@ const FAVORITE_LABELS: Record<string, string> = {
   "/reports": "财务报表",
   "/invoices": "数电票中心",
   "/banking": "银行流水",
+  "/assets": "固定资产",
+  "/payroll": "薪酬个税",
   "/settings": "租户设置",
   "/setup": "新建账套",
 };
@@ -404,6 +406,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                         className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         导入银行流水对账
+                      </Link>
+                    )}
+                    {canEditAux && (
+                      <Link
+                        href="/assets"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        登记固定资产与折旧
+                      </Link>
+                    )}
+                    {canEditAux && (
+                      <Link
+                        href="/payroll"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        生成月度工资与个税
                       </Link>
                     )}
                     {canCreateBook && (

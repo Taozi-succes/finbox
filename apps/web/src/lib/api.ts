@@ -1309,6 +1309,292 @@ export async function apiFetchBlob(
   }
 }
 
+export interface FixedAssetSummaryItem {
+  id: string;
+  asset_code: string;
+  name: string;
+  category: string;
+  specification: string;
+  location: string;
+  department_aux_id: string | null;
+  department_name: string | null;
+  purchase_date: string;
+  start_depreciation_period: string;
+  depreciation_method: string;
+  original_value: string;
+  salvage_rate: string;
+  salvage_value: string;
+  useful_life_months: number;
+  accumulated_depreciation: string;
+  impairment_reserve: string;
+  net_value: string;
+  depreciated_months: number;
+  remaining_months: number;
+  asset_account_code: string;
+  accumulated_dep_account_code: string;
+  expense_account_code: string;
+  status: string;
+  disposal_date: string | null;
+  disposal_period: string | null;
+  disposal_voucher_id: string | null;
+  disposal_voucher_no: string | null;
+  remark: string;
+  created_at: string;
+}
+
+export interface AssetChangeItem {
+  id: string;
+  change_date: string;
+  period: string;
+  change_type: string;
+  before_data: Record<string, unknown>;
+  after_data: Record<string, unknown>;
+  reason: string;
+  voucher_id: string | null;
+  voucher_no: string | null;
+  created_at: string;
+}
+
+export interface DepreciationRecordItem {
+  id: string;
+  asset_id: string;
+  asset_code: string;
+  asset_name: string;
+  period: string;
+  depreciation_method: string;
+  opening_original_value: string;
+  opening_accumulated_depreciation: string;
+  depreciation_amount: string;
+  ending_accumulated_depreciation: string;
+  ending_net_value: string;
+  expense_account_code: string;
+  department_aux_id: string | null;
+  department_name: string | null;
+  voucher_id: string | null;
+  voucher_no: string | null;
+  created_at: string;
+}
+
+export interface FixedAssetDetail extends FixedAssetSummaryItem {
+  initial_accumulated_depreciation: string;
+  disposal_income: string;
+  disposal_expense: string;
+  changes: AssetChangeItem[];
+  depreciation_records: DepreciationRecordItem[];
+}
+
+export interface AssetOverview {
+  total_count: number;
+  active_count: number;
+  paused_count: number;
+  fully_depreciated_count: number;
+  disposed_count: number;
+  total_original_value: string;
+  total_accumulated_depreciation: string;
+  total_net_value: string;
+}
+
+export interface AssetListResponse {
+  overview: AssetOverview;
+  items: FixedAssetSummaryItem[];
+}
+
+export interface DepreciationPreviewItem {
+  asset_id: string;
+  asset_code: string;
+  name: string;
+  category: string;
+  department_name: string | null;
+  depreciation_method: string;
+  original_value: string;
+  opening_accumulated_depreciation: string;
+  planned_depreciation: string;
+  ending_net_value: string;
+  expense_account_code: string;
+  already_depreciated: boolean;
+  voucher_id: string | null;
+  voucher_no: string | null;
+}
+
+export interface DepreciationPreviewResponse {
+  period: string;
+  eligible_count: number;
+  already_depreciated_count: number;
+  planned_total: string;
+  posted_total: string;
+  items: DepreciationPreviewItem[];
+}
+
+export interface DepreciationRunResponse {
+  period: string;
+  processed_count: number;
+  skipped_count: number;
+  total_depreciation: string;
+  voucher_id: string | null;
+  voucher_no: string | null;
+  records: DepreciationRecordItem[];
+}
+
+export interface AssetVoucherSourceSummary {
+  source_kind: "DEPRECIATION" | "DISPOSAL";
+  title: string;
+  period: string;
+  subtitle: string;
+  amount: string;
+  asset_id: string | null;
+}
+
+export interface EmployeeItem {
+  id: string;
+  emp_code: string;
+  name: string;
+  id_type: string;
+  id_number: string;
+  phone: string;
+  bank_name: string;
+  bank_account_no: string;
+  department_aux_id: string | null;
+  department_name: string | null;
+  employee_aux_id: string | null;
+  expense_account_code: string;
+  hire_date: string;
+  leave_date: string | null;
+  status: string;
+  base_salary: string;
+  post_allowance: string;
+  social_security_base: string;
+  housing_fund_base: string;
+  pension_emp_rate: string;
+  medical_emp_rate: string;
+  unemployment_emp_rate: string;
+  housing_fund_emp_rate: string;
+  pension_co_rate: string;
+  medical_co_rate: string;
+  unemployment_co_rate: string;
+  injury_co_rate: string;
+  housing_fund_co_rate: string;
+  ded_child_edu: string;
+  ded_continuing_edu: string;
+  ded_housing_loan: string;
+  ded_housing_rent: string;
+  ded_elderly_care: string;
+  ded_infant_care: string;
+  ded_other: string;
+  monthly_special_additional_total: string;
+  remark: string;
+  created_at: string;
+}
+
+export interface PayrollItemLine {
+  id: string;
+  employee_id: string;
+  emp_code: string;
+  employee_name: string;
+  id_number: string;
+  department_name: string | null;
+  period: string;
+  tax_year: number;
+  base_salary: string;
+  post_allowance: string;
+  bonus: string;
+  overtime_pay: string;
+  other_allowance: string;
+  absence_deduction: string;
+  gross_pay: string;
+  emp_pension: string;
+  emp_medical: string;
+  emp_unemployment: string;
+  emp_housing_fund: string;
+  personal_social_security: string;
+  personal_housing_fund: string;
+  co_pension: string;
+  co_medical: string;
+  co_unemployment: string;
+  co_injury: string;
+  co_housing_fund: string;
+  company_social_security: string;
+  company_housing_fund: string;
+  ded_child_edu: string;
+  ded_continuing_edu: string;
+  ded_housing_loan: string;
+  ded_housing_rent: string;
+  ded_elderly_care: string;
+  ded_infant_care: string;
+  ded_other: string;
+  special_additional_deduction: string;
+  ytd_months: number;
+  ytd_gross_pay: string;
+  ytd_basic_deduction: string;
+  ytd_special_deduction: string;
+  ytd_special_additional_deduction: string;
+  ytd_other_deduction: string;
+  ytd_taxable_income: string;
+  tax_bracket_level: number;
+  tax_rate: string;
+  quick_deduction: string;
+  ytd_tax_payable: string;
+  ytd_tax_already_withheld: string;
+  current_iit: string;
+  net_pay: string;
+  remark: string;
+}
+
+export interface PayrollRunSummary {
+  id: string;
+  period: string;
+  tax_year: number;
+  tax_month: number;
+  pay_date: string;
+  status: string;
+  employee_count: number;
+  total_gross_pay: string;
+  total_personal_social_security: string;
+  total_personal_housing_fund: string;
+  total_company_social_security: string;
+  total_company_housing_fund: string;
+  total_special_additional_deduction: string;
+  total_iit: string;
+  total_net_pay: string;
+  accrual_voucher_id: string | null;
+  accrual_voucher_no: string | null;
+  payment_voucher_id: string | null;
+  payment_voucher_no: string | null;
+  remark: string;
+  created_at: string;
+}
+
+export interface PayrollRunDetail extends PayrollRunSummary {
+  items: PayrollItemLine[];
+}
+
+export interface EmployeeYtdMonthRow {
+  period: string;
+  gross_pay: string;
+  special_deduction: string;
+  special_additional_deduction: string;
+  ytd_months: number;
+  ytd_gross_pay: string;
+  ytd_basic_deduction: string;
+  ytd_special_deduction: string;
+  ytd_special_additional_deduction: string;
+  ytd_taxable_income: string;
+  tax_bracket_level: number;
+  tax_rate: string;
+  quick_deduction: string;
+  ytd_tax_payable: string;
+  ytd_tax_already_withheld: string;
+  current_iit: string;
+  net_pay: string;
+}
+
+export interface EmployeeYtdLedger {
+  employee_id: string;
+  emp_code: string;
+  name: string;
+  tax_year: number;
+  months: EmployeeYtdMonthRow[];
+}
+
 export async function fetchReadyz(): Promise<{
   ok: boolean;
   reachable: boolean;
