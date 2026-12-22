@@ -19,7 +19,14 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { useToast } from "@/components/ToastProvider";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
+import { NoBookEmptyState, PageHeader, StatStrip } from "@/components/UiPrimitives";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { PeriodInput } from "@/components/ui/period-input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   ApiError,
   apiFetchBlob,
@@ -36,14 +43,14 @@ import {
   type TaxHealthScanSummary,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatCents, formatMoneyStr, toCents } from "@/lib/money";
+import { formatCents, formatMoneyStr, formatRmb, toCents } from "@/lib/money";
 
 const STATUS_BADGES: Record<string, { label: string; cls: string }> = {
   UNSTARTED: { label: "未启动", cls: "bg-slate-100 text-slate-500" },
   DRAFT: { label: "草稿待确认", cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20" },
   CONFIRMED: { label: "已确认待申报", cls: "bg-sky-50 text-sky-700 ring-1 ring-sky-600/20" },
-  FILED: { label: "已完成申报", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
-  PAID: { label: "已发放/完税", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
+  FILED: { label: "已完成申报", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
+  PAID: { label: "已发放/完税", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
 };
 
 const ADJ_CAT_LABELS: Record<string, string> = {
@@ -86,6 +93,7 @@ function periodToQuarter(period: string): string {
 
 export default function TaxCenterPage() {
   const { activeBook, role, tenant } = useAuth();
+  const toastApi = useToast();
   const bookId = activeBook?.id ?? null;
   const canEdit =
     role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT" || role === "ACCOUNTANT";
@@ -95,7 +103,6 @@ export default function TaxCenterPage() {
   const [tab, setTab] = useState<"vat" | "cit" | "stamp" | "health" | "calendar">("vat");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   // 基础配置
   const [profile, setProfile] = useState<BookTaxProfile | null>(null);
@@ -227,7 +234,6 @@ export default function TaxCenterPage() {
     setLockOnFile(false);
     setVoucherDrawerId(null);
     setError(null);
-    setToast(null);
     if (activeBook) {
       const yr = Number(activeBook.current_period.slice(0, 4));
       const defKey =
@@ -374,7 +380,7 @@ export default function TaxCenterPage() {
         body,
       });
       await refreshListsAfterFiling("VAT", det);
-      setToast(`${det.period_key} 增值税及附加底稿测算完成（合计应缴 ¥${formatMoneyStr(det.total_tax_due)}）`);
+      toastApi.success(`${det.period_key} 增值税及附加底稿测算完成（合计应缴 ${formatRmb(det.total_tax_due)}）`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "增值税测算失败");
     } finally {
@@ -398,7 +404,7 @@ export default function TaxCenterPage() {
         body,
       });
       await refreshListsAfterFiling("CIT", det);
-      setToast(`${det.period_key} 企业所得税预缴底稿测算完成（本期应补 ¥${formatMoneyStr(det.total_tax_due)}）`);
+      toastApi.success(`${det.period_key} 企业所得税预缴底稿测算完成（本期应补 ${formatRmb(det.total_tax_due)}）`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "企税预缴测算失败");
     } finally {
@@ -420,7 +426,7 @@ export default function TaxCenterPage() {
         { method: "POST" },
       );
       await refreshListsAfterFiling(kind, det);
-      setToast(action === "confirm" ? `${det.period_key} 申报底稿已确认` : `${det.period_key} 已退回草稿`);
+      toastApi.success(action === "confirm" ? `${det.period_key} 申报底稿已确认` : `${det.period_key} 已退回草稿`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "操作失败");
     } finally {
@@ -448,7 +454,7 @@ export default function TaxCenterPage() {
         },
       );
       await refreshListsAfterFiling(kind, det);
-      setToast(
+      toastApi.success(
         `${det.period_key} 税务凭证已生成${det.accrual_voucher_no ? ` · 计提 ${det.accrual_voucher_no}` : ""}${det.payment_voucher_no ? ` · 缴税 ${det.payment_voucher_no}` : ""}`,
       );
     } catch (err) {
@@ -474,7 +480,7 @@ export default function TaxCenterPage() {
       setFileTarget(null);
       setReceiptNo("");
       setLockOnFile(false);
-      setToast(`${det.period_key} 已登记申报完成`);
+      toastApi.success(`${det.period_key} 已登记申报完成`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "登记已申报失败");
     } finally {
@@ -518,7 +524,7 @@ export default function TaxCenterPage() {
       setAdjDrawerOpen(false);
       const list = await apiRequest<CitAdjustmentItem[]>(`/books/${bookId}/tax/cit/adjustments`);
       setAdjs(list);
-      setToast("纳税调整记录已新增，请重新计算企税预缴底稿");
+      toastApi.success("纳税调整记录已新增，请重新计算企税预缴底稿");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "新增纳税调整失败");
     }
@@ -530,7 +536,7 @@ export default function TaxCenterPage() {
       await apiRequest(`/books/${bookId}/tax/cit/adjustments/${id}`, { method: "DELETE" });
       const list = await apiRequest<CitAdjustmentItem[]>(`/books/${bookId}/tax/cit/adjustments`);
       setAdjs(list);
-      setToast("纳税调整记录已删除");
+      toastApi.success("纳税调整记录已删除");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "删除失败");
     }
@@ -565,7 +571,7 @@ export default function TaxCenterPage() {
         remark: "",
       }));
       await loadStampDuty();
-      setToast("税源明细已登记并自动测算六税两费减免");
+      toastApi.success("税源明细已登记并自动测算六税两费减免");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "登记印花税失败");
     }
@@ -581,7 +587,7 @@ export default function TaxCenterPage() {
         n.delete(id);
         return n;
       });
-      setToast("税源记录已删除");
+      toastApi.success("税源记录已删除");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "删除失败");
     }
@@ -605,7 +611,7 @@ export default function TaxCenterPage() {
       );
       await loadStampDuty();
       setSelectedStampIds(new Set());
-      setToast("印花税及财产行为税计提凭证已生成");
+      toastApi.success("印花税及财产行为税计提凭证已生成");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "生成计提凭证失败");
     } finally {
@@ -641,7 +647,7 @@ export default function TaxCenterPage() {
       setActiveScan(det);
       const list = await apiRequest<TaxHealthScanSummary[]>(`/books/${bookId}/tax/health-scans`);
       setScans(list);
-      setToast(`${det.period} 税务风控体检完成：得分 ${det.score}（${det.risk_level}）`);
+      toastApi.success(`${det.period} 税务风控体检完成：得分 ${det.score}（${det.risk_level}）`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "执行风控体检失败");
     } finally {
@@ -674,7 +680,7 @@ export default function TaxCenterPage() {
         },
       });
       setProfile(updated);
-      setToast("账套税务档案与风控阈值已保存");
+      toastApi.success("账套税务档案与风控阈值已保存");
       const calRes = await apiRequest<TaxCalendarResponse>(
         `/books/${bookId}/tax/calendar?year=${calYear}`,
       );
@@ -704,7 +710,7 @@ export default function TaxCenterPage() {
     const setMode = kind === "VAT" ? setVatVoucherMode : setCitVoucherMode;
     const badge = STATUS_BADGES[filing.status] ?? { label: filing.status, cls: "" };
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e3e7f1] bg-white px-4 py-3 text-xs">
         <div className="flex flex-wrap items-center gap-3">
           <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>
             {badge.label}
@@ -716,7 +722,7 @@ export default function TaxCenterPage() {
               <button
                 type="button"
                 onClick={() => setVoucherDrawerId(filing.accrual_voucher_id)}
-                className="num ml-1 font-mono font-semibold text-emerald-700 underline"
+                className="num ml-1 font-mono font-semibold text-[#16794d] underline"
               >
                 {filing.accrual_voucher_no}
               </button>
@@ -730,7 +736,7 @@ export default function TaxCenterPage() {
               <button
                 type="button"
                 onClick={() => setVoucherDrawerId(filing.payment_voucher_id)}
-                className="num ml-1 font-mono font-semibold text-emerald-700 underline"
+                className="num ml-1 font-mono font-semibold text-[#16794d] underline"
               >
                 {filing.payment_voucher_no}
               </button>
@@ -744,7 +750,7 @@ export default function TaxCenterPage() {
           <button
             type="button"
             onClick={() => void handleExportFiling(filing)}
-            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 font-medium text-teal-800 hover:bg-teal-100"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#d5dced] bg-[#eef0f7] px-3 py-1.5 font-medium text-[#3c436b] hover:bg-[#e3e7f1]"
           >
             <Download className="h-3.5 w-3.5" />
             导出申报包 Excel
@@ -802,7 +808,7 @@ export default function TaxCenterPage() {
                   type="button"
                   disabled={busy}
                   onClick={() => void handleGenerateFilingVouchers(kind, filing)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3 py-1.5 font-medium text-white hover:bg-[#12744b]"
                 >
                   <Wand2 className="h-3.5 w-3.5" />
                   生成税务凭证
@@ -830,85 +836,61 @@ export default function TaxCenterPage() {
 
   return (
     <AppShell>
+      {!activeBook ? (
+        <NoBookEmptyState />
+      ) : (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">全税种核算与申报中心</h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              覆盖增值税及附加（六税两费）、企业所得税小微预缴与调账、印花税、8 项税务风控体检及电子税局同口径 Excel 申报包。
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
+        <PageHeader
+          title="税务申报"
+          actions={
+            <Button
+              variant="outline"
               onClick={() => {
                 void loadCore();
                 void loadStampDuty();
                 void loadHealthScans();
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               刷新
-            </button>
-          </div>
-        </div>
+            </Button>
+          }
+        />
 
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-            {error}
-          </div>
-        )}
-        {toast && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
-            {toast}
-          </div>
-        )}
+        {error && <Alert tone="danger">{error}</Alert>}
 
         {/* 5 页签切换 */}
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 text-xs w-fit">
-          {[
-            { id: "vat", label: "增值税及附加" },
-            { id: "cit", label: "企业所得税预缴与调账" },
-            { id: "stamp", label: "印花税与财产行为税" },
-            { id: "health", label: "税务风控体检" },
-            { id: "calendar", label: "征期日历与税规配置" },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`rounded-md px-3 py-1.5 font-medium transition ${
-                tab === t.id ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          value={tab}
+          options={[
+            { value: "vat", label: "增值税及附加" },
+            { value: "cit", label: "企业所得税预缴与调账" },
+            { value: "stamp", label: "印花税与财产行为税" },
+            { value: "health", label: "税务风控体检" },
+            { value: "calendar", label: "征期日历与税规配置" },
+          ]}
+          onChange={setTab}
+        />
 
         {/* 页签 1：增值税及附加 */}
         {tab === "vat" && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-3">
+            <div className="rounded-xl border border-[#e3e7f1] bg-white p-4 text-xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <label className="flex items-center gap-1.5 text-slate-600">
-                    申报期
-                    <input
-                      aria-label="增值税申报期"
-                      value={vatPeriodKey}
-                      onChange={(e) => setVatPeriodKey(e.target.value)}
-                      placeholder="YYYY-Q4 或 YYYY-MM"
-                      className="num w-28 rounded border border-slate-200 px-2.5 py-1 font-mono"
-                    />
-                  </label>
+                  <PeriodInput
+                    mode="month-or-quarter"
+                    value={vatPeriodKey}
+                    onChange={setVatPeriodKey}
+                    label="申报期"
+                    ariaLabel="增值税申报期"
+                  />
                   {canEdit && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleCalcVat()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3.5 py-1.5 font-medium text-white hover:bg-[#12744b] disabled:opacity-50"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       计算增值税及附加
@@ -930,7 +912,7 @@ export default function TaxCenterPage() {
                     >
                       {vatFilings.map((f) => (
                         <option key={f.id} value={f.id}>
-                          {f.period_key}（¥{formatMoneyStr(f.total_tax_due)}）
+                          {f.period_key}（{formatMoneyStr(f.total_tax_due)} 元）
                         </option>
                       ))}
                     </select>
@@ -1006,54 +988,48 @@ export default function TaxCenterPage() {
 
             {activeVat ? (
               <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">不含税销售额合计</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-slate-900">
-                      ¥{formatMoneyStr(activeVat.taxable_base)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">本期应补增值税</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-sky-700">
-                      ¥{formatMoneyStr(activeVat.tax_payable)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">城建及附加税费</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-amber-700">
-                      ¥{formatMoneyStr(activeVat.surtax_payable)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">免税/六税两费减免</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-teal-700">
-                      ¥{formatMoneyStr(activeVat.tax_reduction)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">
-                      {activeBook?.taxpayer_type === "GENERAL" &&
-                      toCents(activeVat.credit_carryforward) > BigInt(0)
-                        ? "期末留抵税额"
-                        : "合计应缴税费"}
-                    </div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-emerald-700">
-                      ¥
-                      {formatMoneyStr(
+                <StatStrip
+                  items={[
+                    {
+                      label: "不含税销售额合计",
+                      value: formatRmb(activeVat.taxable_base),
+                    },
+                    {
+                      label: "本期应补增值税",
+                      value: formatRmb(activeVat.tax_payable),
+                      tone: "indigo",
+                    },
+                    {
+                      label: "城建及附加税费",
+                      value: formatRmb(activeVat.surtax_payable),
+                      tone: "warning",
+                    },
+                    {
+                      label: "免税/六税两费减免",
+                      value: formatRmb(activeVat.tax_reduction),
+                      tone: "indigo",
+                    },
+                    {
+                      label:
+                        activeBook?.taxpayer_type === "GENERAL" &&
+                        toCents(activeVat.credit_carryforward) > BigInt(0)
+                          ? "期末留抵税额"
+                          : "合计应缴税费",
+                      value: formatRmb(
                         activeBook?.taxpayer_type === "GENERAL" &&
                           toCents(activeVat.credit_carryforward) > BigInt(0)
                           ? activeVat.credit_carryforward
                           : activeVat.total_tax_due,
-                      )}
-                    </div>
-                  </div>
-                </div>
+                      ),
+                      tone: "success",
+                    },
+                  ]}
+                />
 
                 {renderFilingActionBar("VAT", activeVat)}
 
-                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                  <table className="w-full border-collapse text-xs">
+                <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+                  <table className="fin-table">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                         <th className="w-16 px-3 py-2 text-center font-medium">栏次</th>
@@ -1072,7 +1048,7 @@ export default function TaxCenterPage() {
                           <td className="px-3 py-2 font-medium text-slate-800">{r.item}</td>
                           <td className="px-3 py-2 text-slate-500">{r.column_label}</td>
                           <td className="num px-3 py-2 text-right font-mono font-semibold text-slate-900">
-                            ¥{formatMoneyStr(r.amount)}
+                            {formatRmb(r.amount)}
                           </td>
                           <td className="px-3 py-2 text-slate-500">{r.hint}</td>
                         </tr>
@@ -1092,24 +1068,22 @@ export default function TaxCenterPage() {
         {/* 页签 2：企业所得税预缴与调账 */}
         {tab === "cit" && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-3">
+            <div className="rounded-xl border border-[#e3e7f1] bg-white p-4 text-xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <label className="flex items-center gap-1.5 text-slate-600">
-                    预缴期
-                    <input
-                      aria-label="企税预缴期"
-                      value={citPeriodKey}
-                      onChange={(e) => setCitPeriodKey(e.target.value)}
-                      className="num w-28 rounded border border-slate-200 px-2.5 py-1 font-mono"
-                    />
-                  </label>
+                  <PeriodInput
+                    mode="month-or-quarter"
+                    value={citPeriodKey}
+                    onChange={setCitPeriodKey}
+                    label="预缴期"
+                    ariaLabel="企税预缴期"
+                  />
                   {canEdit && (
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleCalcCit()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-700"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3.5 py-1.5 font-medium text-white hover:bg-[#12744b]"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       计算企税预缴
@@ -1131,7 +1105,7 @@ export default function TaxCenterPage() {
                     >
                       {citFilings.map((f) => (
                         <option key={f.id} value={f.id}>
-                          {f.period_key}（¥{formatMoneyStr(f.total_tax_due)}）
+                          {f.period_key}（{formatMoneyStr(f.total_tax_due)} 元）
                         </option>
                       ))}
                     </select>
@@ -1207,41 +1181,39 @@ export default function TaxCenterPage() {
 
             {activeCit && (
               <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">应纳税所得额</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-slate-900">
-                      ¥{formatMoneyStr(activeCit.taxable_base)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">小微/高新减免税额</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-teal-700">
-                      ¥{formatMoneyStr(activeCit.tax_reduction)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">本期应补所得税额</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-emerald-700">
-                      ¥{formatMoneyStr(activeCit.total_tax_due)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">小微企业资格判定</div>
-                    <div className="mt-1 text-xs font-semibold">
-                      {activeCit.calc_breakdown.small_low_profit_eligible ? (
-                        <span className="text-emerald-700">符合（实际税率 5%）</span>
+                <StatStrip
+                  items={[
+                    {
+                      label: "应纳税所得额",
+                      value: formatRmb(activeCit.taxable_base),
+                    },
+                    {
+                      label: "小微/高新减免税额",
+                      value: formatRmb(activeCit.tax_reduction),
+                      tone: "indigo",
+                    },
+                    {
+                      label: "本期应补所得税额",
+                      value: formatRmb(activeCit.total_tax_due),
+                      tone: "success",
+                    },
+                    {
+                      label: "小微企业资格判定",
+                      value: activeCit.calc_breakdown.small_low_profit_eligible ? (
+                        <span className="text-sm font-medium text-[#16794d]">
+                          符合（实际税率 5%）
+                        </span>
                       ) : (
-                        <span className="text-amber-700">
+                        <span className="text-sm font-medium text-amber-700">
                           不适用（{activeCit.calc_breakdown.applied_mode}）
                         </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                      ),
+                    },
+                  ]}
+                />
                 {renderFilingActionBar("CIT", activeCit)}
-                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                  <table className="w-full border-collapse text-xs">
+                <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+                  <table className="fin-table">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                         <th className="w-16 px-3 py-2 text-center font-medium">行次</th>
@@ -1258,7 +1230,7 @@ export default function TaxCenterPage() {
                           </td>
                           <td className="px-3 py-2 font-medium text-slate-800">{r.item}</td>
                           <td className="num px-3 py-2 text-right font-mono font-semibold text-slate-900">
-                            ¥{formatMoneyStr(r.amount)}
+                            {formatRmb(r.amount)}
                           </td>
                           <td className="px-3 py-2 text-slate-500">{r.hint}</td>
                         </tr>
@@ -1270,16 +1242,16 @@ export default function TaxCenterPage() {
             )}
 
             {/* 纳税调整明细台账 */}
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="overflow-hidden rounded-xl border border-[#e3e7f1] bg-white">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 text-xs">
                 <span className="font-semibold text-slate-800">纳税调整台账（{adjs.length} 条）</span>
                 <span className="num font-mono text-slate-600">
-                  调增 ¥{formatCents(adjSummary.addBack, false)} · 调减 ¥
-                  {formatCents(adjSummary.deduction, false)} · 补亏 ¥
-                  {formatCents(adjSummary.loss, false)}
+                  调增 {formatCents(adjSummary.addBack, true)} · 调减{" "}
+                  {formatCents(adjSummary.deduction, true)} · 补亏{" "}
+                  {formatCents(adjSummary.loss, true)}
                 </span>
               </div>
-              <table className="w-full border-collapse text-xs">
+              <table className="fin-table">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                     <th className="px-3 py-2 text-left font-medium">期间</th>
@@ -1304,7 +1276,7 @@ export default function TaxCenterPage() {
                       <td className="px-3 py-2">{ADJ_CAT_LABELS[a.category] ?? a.category}</td>
                       <td className="px-3 py-2 font-medium text-slate-800">{a.item_name}</td>
                       <td className="num px-3 py-2 text-right font-mono">
-                        ¥{formatMoneyStr(a.adjustment_amount)}
+                        {formatRmb(a.adjustment_amount)}
                       </td>
                       <td className="px-3 py-2 text-slate-500">{a.legal_basis || "-"}</td>
                       <td className="px-3 py-2 text-right">
@@ -1330,18 +1302,21 @@ export default function TaxCenterPage() {
         {/* 页签 3：印花税与财产行为税 */}
         {tab === "stamp" && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e3e7f1] bg-white p-4 text-xs">
               <div className="flex flex-wrap items-center gap-2.5">
-                <input
+                <PeriodInput
                   value={stampPeriodFilter}
-                  onChange={(e) => setStampPeriodFilter(e.target.value)}
-                  placeholder="筛选期间 YYYY-MM"
-                  className="num w-36 rounded border border-slate-200 px-2.5 py-1 font-mono"
+                  onChange={setStampPeriodFilter}
+                  allowClear
+                  showSteppers={false}
+                  label=""
+                  placeholder="全部期间"
+                  ariaLabel="印花税筛选期间"
                 />
                 <button
                   type="button"
                   onClick={() => void handleExportStamp()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 font-medium text-teal-800 hover:bg-teal-100"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#d5dced] bg-[#eef0f7] px-3 py-1.5 font-medium text-[#3c436b] hover:bg-[#e3e7f1]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   导出税源 Excel
@@ -1364,7 +1339,7 @@ export default function TaxCenterPage() {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleGenStampVoucher()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3 py-1.5 font-medium text-white hover:bg-[#12744b]"
                     >
                       <Wand2 className="h-3.5 w-3.5" />
                       汇总生成计提凭证（{selectedStampIds.size}）
@@ -1375,7 +1350,7 @@ export default function TaxCenterPage() {
                   <button
                     type="button"
                     onClick={() => setStampDrawerOpen(true)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#3c436b] px-3 py-1.5 font-medium text-white hover:bg-[#2f3557]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     登记合同/税源
@@ -1385,34 +1360,34 @@ export default function TaxCenterPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="rounded-xl border border-[#e3e7f1] bg-white p-3.5">
                 <div className="text-[11px] text-slate-500">计税金额合计</div>
                 <div className="num mt-1 font-mono text-base font-semibold text-slate-900">
-                  ¥{formatMoneyStr(stampData?.total_taxable_amount ?? "0.00")}
+                  {formatRmb(stampData?.total_taxable_amount ?? "0.00")}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="rounded-xl border border-[#e3e7f1] bg-white p-3.5">
                 <div className="text-[11px] text-slate-500">减免前税额</div>
                 <div className="num mt-1 font-mono text-base font-semibold text-slate-700">
-                  ¥{formatMoneyStr(stampData?.total_gross_tax ?? "0.00")}
+                  {formatRmb(stampData?.total_gross_tax ?? "0.00")}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="rounded-xl border border-[#e3e7f1] bg-white p-3.5">
                 <div className="text-[11px] text-slate-500">六税两费减免</div>
-                <div className="num mt-1 font-mono text-base font-semibold text-teal-700">
-                  ¥{formatMoneyStr(stampData?.total_reduction_amount ?? "0.00")}
+                <div className="num mt-1 font-mono text-base font-semibold text-[#3c436b]">
+                  {formatRmb(stampData?.total_reduction_amount ?? "0.00")}
                 </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+              <div className="rounded-xl border border-[#e3e7f1] bg-white p-3.5">
                 <div className="text-[11px] text-slate-500">实纳合计</div>
-                <div className="num mt-1 font-mono text-base font-semibold text-emerald-700">
-                  ¥{formatMoneyStr(stampData?.total_net_tax ?? "0.00")}
+                <div className="num mt-1 font-mono text-base font-semibold text-[#16794d]">
+                  {formatRmb(stampData?.total_net_tax ?? "0.00")}
                 </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-              <table className="w-full border-collapse text-xs">
+            <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+              <table className="fin-table">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                     <th className="w-10 px-2 py-2 text-center">选</th>
@@ -1462,17 +1437,17 @@ export default function TaxCenterPage() {
                       </td>
                       <td className="num px-3 py-2 font-mono">{e.sign_date}</td>
                       <td className="num px-3 py-2 text-right font-mono">
-                        ¥{formatMoneyStr(e.taxable_amount)}
+                        {formatRmb(e.taxable_amount)}
                       </td>
-                      <td className="num px-3 py-2 text-right font-mono font-semibold text-emerald-700">
-                        ¥{formatMoneyStr(e.net_tax)}
+                      <td className="num px-3 py-2 text-right font-mono font-semibold text-[#16794d]">
+                        {formatRmb(e.net_tax)}
                       </td>
                       <td className="px-3 py-2 text-center">
                         {e.voucher_id && e.voucher_no ? (
                           <button
                             type="button"
                             onClick={() => setVoucherDrawerId(e.voucher_id)}
-                            className="num font-mono text-emerald-700 underline"
+                            className="num font-mono text-[#16794d] underline"
                           >
                             {e.voucher_no}
                           </button>
@@ -1528,22 +1503,20 @@ export default function TaxCenterPage() {
               </div>
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e3e7f1] bg-white p-4 text-xs">
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <label className="flex items-center gap-1.5 text-slate-600">
-                      扫描期间
-                      <input
-                        value={healthPeriod}
-                        onChange={(e) => setHealthPeriod(e.target.value)}
-                        className="num w-28 rounded border border-slate-200 px-2.5 py-1 font-mono"
-                      />
-                    </label>
+                    <PeriodInput
+                      value={healthPeriod}
+                      onChange={setHealthPeriod}
+                      label="扫描期间"
+                      ariaLabel="扫描期间"
+                    />
                     {canEdit && (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleRunHealthScan()}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-700"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3.5 py-1.5 font-medium text-white hover:bg-[#12744b]"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" />
                         执行 8 项风险扫描
@@ -1574,13 +1547,13 @@ export default function TaxCenterPage() {
                 {activeScan && (
                   <div className="space-y-4">
                     <div className="grid gap-3 sm:grid-cols-4">
-                      <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="rounded-xl border border-[#e3e7f1] bg-white p-4">
                         <div className="text-[11px] text-slate-500">综合健康得分</div>
                         <div className="num mt-1 font-mono text-2xl font-bold text-slate-900">
                           {activeScan.score}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="rounded-xl border border-[#e3e7f1] bg-white p-4">
                         <div className="text-[11px] text-slate-500">风险等级</div>
                         <div className="mt-1 text-base font-semibold">
                           {activeScan.risk_level === "HIGH" ? (
@@ -1588,19 +1561,19 @@ export default function TaxCenterPage() {
                           ) : activeScan.risk_level === "MEDIUM" ? (
                             <span className="text-amber-600">中风险</span>
                           ) : (
-                            <span className="text-emerald-600">低风险</span>
+                            <span className="text-[#168a5a]">低风险</span>
                           )}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="rounded-xl border border-[#e3e7f1] bg-white p-4">
                         <div className="text-[11px] text-slate-500">通过 / 警示 / 高危</div>
                         <div className="num mt-1 font-mono text-base font-semibold">
-                          <span className="text-emerald-700">{activeScan.passed_count}</span> /{" "}
+                          <span className="text-[#16794d]">{activeScan.passed_count}</span> /{" "}
                           <span className="text-amber-700">{activeScan.warn_count}</span> /{" "}
                           <span className="text-rose-600">{activeScan.high_risk_count}</span>
                         </div>
                       </div>
-                      <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="rounded-xl border border-[#e3e7f1] bg-white p-4">
                         <div className="text-[11px] text-slate-500">扫描期间</div>
                         <div className="num mt-1 font-mono text-base font-semibold text-slate-700">
                           {activeScan.period}
@@ -1608,13 +1581,13 @@ export default function TaxCenterPage() {
                       </div>
                     </div>
 
-                    <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+                    <div className="divide-y divide-slate-100 rounded-xl border border-[#e3e7f1] bg-white">
                       {activeScan.findings.map((f) => (
                         <div key={f.check_code} className="p-4 text-xs">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="flex items-center gap-2 font-semibold text-slate-900">
                               {f.severity === "PASS" ? (
-                                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                                <CheckCircle2 className="h-4 w-4 text-[#168a5a]" />
                               ) : f.severity === "WARN" ? (
                                 <AlertTriangle className="h-4 w-4 text-amber-500" />
                               ) : (
@@ -1627,7 +1600,7 @@ export default function TaxCenterPage() {
                             </span>
                           </div>
                           <p className="mt-1.5 text-slate-600">{f.detail}</p>
-                          <p className="mt-1 text-[11px] text-teal-700">建议：{f.suggestion}</p>
+                          <p className="mt-1 text-[11px] text-[#3c436b]">建议：{f.suggestion}</p>
                         </div>
                       ))}
                     </div>
@@ -1642,7 +1615,7 @@ export default function TaxCenterPage() {
         {tab === "calendar" && (
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="space-y-4 lg:col-span-2">
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+              <div className="flex items-center justify-between rounded-xl border border-[#e3e7f1] bg-white px-4 py-3 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-slate-800">
                   <CalendarClock className="h-4 w-4 text-teal-600" />
                   {calYear} 年度征期日历（临期 {calendar?.upcoming_count ?? 0} · 逾期{" "}
@@ -1655,8 +1628,8 @@ export default function TaxCenterPage() {
                   className="num w-20 rounded border border-slate-200 px-2 py-1 font-mono"
                 />
               </div>
-              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                <table className="w-full border-collapse text-xs">
+              <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+                <table className="fin-table">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                       <th className="px-3 py-2 text-left font-medium">税种</th>
@@ -1675,7 +1648,7 @@ export default function TaxCenterPage() {
                           <td className="num px-3 py-2 font-mono">{it.period_key}</td>
                           <td className="num px-3 py-2 font-mono text-slate-600">{it.due_date}</td>
                           <td className="num px-3 py-2 text-right font-mono">
-                            ¥{formatMoneyStr(it.total_tax_due)}
+                            {formatRmb(it.total_tax_due)}
                           </td>
                           <td className="px-3 py-2 text-center">
                             <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${b.cls}`}>
@@ -1691,7 +1664,7 @@ export default function TaxCenterPage() {
             </div>
 
             <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-3">
+              <div className="rounded-xl border border-[#e3e7f1] bg-white p-4 text-xs space-y-3">
                 <h2 className="font-semibold text-slate-900">账套税务档案与风控阈值</h2>
                 <label className="block space-y-1">
                   <span className="text-slate-600">城建税地区档次</span>
@@ -1822,7 +1795,7 @@ export default function TaxCenterPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleSaveProfile()}
-                    className="w-full rounded-lg bg-emerald-600 px-3 py-2 font-medium text-white hover:bg-emerald-700"
+                    className="w-full rounded-lg bg-[#168a5a] px-3 py-2 font-medium text-white hover:bg-[#12744b]"
                   >
                     保存税务档案
                   </button>
@@ -1830,7 +1803,7 @@ export default function TaxCenterPage() {
               </div>
 
               {adapterStatus && (
-                <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2">
+                <div className="rounded-xl border border-[#e3e7f1] bg-white p-4 text-xs space-y-2">
                   <h2 className="font-semibold text-slate-900">电子税局直连适配器</h2>
                   <div className="rounded bg-slate-50 p-2.5 text-[11px] text-slate-600">
                     当前模式：<strong>{adapterStatus.direct_filing.mode}</strong>
@@ -1842,6 +1815,7 @@ export default function TaxCenterPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* 新增纳税调整抽屉 */}
       <Drawer
@@ -1860,7 +1834,7 @@ export default function TaxCenterPage() {
             <button
               type="button"
               onClick={() => void handleCreateAdj()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white"
             >
               保存调整
             </button>
@@ -1886,21 +1860,24 @@ export default function TaxCenterPage() {
                 <option value="LOSS_CARRYFORWARD">弥补以前年度亏损</option>
               </select>
             </label>
-            <label className="space-y-1">
-              <span className="text-slate-600">所属期间</span>
-              <input
+            <div className="space-y-1">
+              <span className="block text-slate-600">所属期间</span>
+              <PeriodInput
+                mode="month-or-quarter"
                 value={adjForm.period_key}
-                onChange={(e) => {
-                  const val = e.target.value;
+                onChange={(val) =>
                   setAdjForm((p) => ({
                     ...p,
                     period_key: val,
                     tax_year: /^\d{4}/.test(val) ? Number(val.slice(0, 4)) : p.tax_year,
-                  }));
-                }}
-                className="num w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono"
+                  }))
+                }
+                showSteppers={false}
+                fullWidth
+                label=""
+                ariaLabel="所属期间"
               />
-            </label>
+            </div>
           </div>
           <label className="block space-y-1">
             <span className="text-slate-600">项目名称</span>
@@ -1964,7 +1941,7 @@ export default function TaxCenterPage() {
             <button
               type="button"
               onClick={() => void handleCreateStamp()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white"
             >
               确认登记
             </button>
@@ -2046,15 +2023,14 @@ export default function TaxCenterPage() {
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-slate-600">签订日期</span>
-              <input
-                type="date"
+            <div className="space-y-1">
+              <span className="block text-slate-600">签订日期</span>
+              <DatePicker
                 value={stampForm.sign_date}
-                onChange={(e) => setStampForm((p) => ({ ...p, sign_date: e.target.value }))}
-                className="w-full rounded border border-slate-200 px-2.5 py-1.5"
+                onChange={(next) => setStampForm((p) => ({ ...p, sign_date: next }))}
+                ariaLabel="签订日期"
               />
-            </label>
+            </div>
             <label className="space-y-1">
               <span className="text-slate-600">计税金额（元）</span>
               <input
@@ -2111,7 +2087,7 @@ export default function TaxCenterPage() {
               type="button"
               disabled={busy}
               onClick={() => void handleMarkFiled()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white"
             >
               确认登记
             </button>

@@ -185,6 +185,22 @@ class UpdateBookRequest(BaseModel):
     status: BookStatusCode | None = None
 
 
+class DeleteBookRequest(BaseModel):
+    confirm_name: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class DeleteBookResponse(BaseModel):
+    deleted: bool
+    book_id: str
+    book_name: str
+
+
+class RemoveMemberResponse(BaseModel):
+    removed: bool
+    member_id: str
+
+
 class BookResponse(BaseModel):
     id: uuid.UUID
     tenant_id: uuid.UUID

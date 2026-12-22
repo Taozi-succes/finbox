@@ -167,6 +167,22 @@ export interface MemberItem {
   created_at: string;
 }
 
+export interface DeleteAccountResponse {
+  deleted: boolean;
+  purged_tenants: string[];
+}
+
+export interface DeleteBookResponse {
+  deleted: boolean;
+  book_id: string;
+  book_name: string;
+}
+
+export interface RemoveMemberResponse {
+  removed: boolean;
+  member_id: string;
+}
+
 export type AccountingStandard = "SMALL_ENTERPRISE" | "ENTERPRISE";
 export type TaxpayerType = "SMALL_SCALE" | "GENERAL";
 export type VatFrequency = "MONTHLY" | "QUARTERLY";

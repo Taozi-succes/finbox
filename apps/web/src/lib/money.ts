@@ -33,6 +33,11 @@ export function formatMoneyStr(raw: string, blankIfZero = false): string {
   return formatCents(cents, false);
 }
 
+/** 将金额字符串格式化为带人民币符号的展示值（负号前置为 -¥10,000.00） */
+export function formatRmb(raw: string): string {
+  return formatCents(toCents(raw), true);
+}
+
 const CN_DIGITS = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"];
 const CN_INT_UNITS = ["", "拾", "佰", "仟"];
 const CN_SECTION_UNITS = ["", "万", "亿", "兆"];

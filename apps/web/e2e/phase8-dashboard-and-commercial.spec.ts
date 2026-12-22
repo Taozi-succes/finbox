@@ -67,7 +67,7 @@ test("Phase 8: 老板经营驾驶舱 KPI/趋势/账龄/待办与订阅升级解�
 
   // 3. 打开首页老板经营驾驶舱并校验 KPI、趋势图与应收账龄
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "老板经营驾驶舱" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "经营总览" })).toBeVisible();
   await expect(page.getByTestId("kpi-cash-balance")).toContainText("150,000.00");
   await expect(page.getByTestId("kpi-month-revenue")).toContainText("50,000.00");
   await expect(page.getByTestId("kpi-ar-total")).toContainText("50,000.00");

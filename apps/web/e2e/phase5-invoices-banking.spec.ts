@@ -35,7 +35,7 @@ test("Phase 5: 数电票解析防重、源单穿透与银行流水 5 步状态�
 
   // 3. 进入数电票中心，上传真实 XML 销项发票与重复副本
   await page.goto("/invoices");
-  await expect(page.getByRole("heading", { name: "数电票解析中心" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "数电票" })).toBeVisible();
 
   const invoiceNo = `263120000000${unique.slice(-8)}`;
   const xmlContent = `<?xml version="1.0" encoding="UTF-8"?>
@@ -69,7 +69,7 @@ test("Phase 5: 数电票解析防重、源单穿透与银行流水 5 步状态�
 
   // 4. 进入银行流水 5 步状态机工作台
   await page.goto("/banking");
-  await expect(page.getByRole("heading", { name: "银行流水与余额调节表" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "银行流水" })).toBeVisible();
 
   await page.getByRole("button", { name: "新增银行账户" }).click();
   await page.getByPlaceholder("例如 121900001234567").fill(`121900${unique}`);

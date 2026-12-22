@@ -112,3 +112,42 @@ class MeResponse(BaseModel):
     active_tenant: TenantSummary
     active_role: str
     memberships: list[MembershipSummary]
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=64)
+    phone: str | None = Field(default=None, max_length=32)
+
+    @field_validator("full_name")
+    @classmethod
+    def _strip_full_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("姓名不能为空")
+        return cleaned
+
+    @field_validator("phone")
+    @classmethod
+    def _normalize_phone(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned or None
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    confirm_email: str = Field(min_length=3, max_length=255)
+    destroy_solo_tenants: bool = False
+
+
+class DeleteAccountResponse(BaseModel):
+    deleted: bool
+    purged_tenants: list[str]

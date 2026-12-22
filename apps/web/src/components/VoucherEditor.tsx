@@ -21,6 +21,10 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import {
   ApiError,
   apiFetchBlob,
@@ -639,7 +643,7 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
         <div className="text-sm font-medium text-slate-700">请先创建或选择企业账套</div>
         <Link
           href="/setup"
-          className="mt-4 inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700"
+          className="mt-4 inline-flex items-center rounded-lg bg-[#168a5a] px-4 py-2 text-xs font-medium text-white hover:bg-[#12744b]"
         >
           前往建账向导
         </Link>
@@ -654,21 +658,16 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
         <div className="flex items-center gap-3">
           <Link
             href="/vouchers"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#dfe4ee] bg-white px-2.5 py-1.5 text-xs text-[#525b73] transition hover:bg-[#f6f7fb]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             返回列表
           </Link>
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">
-              {mode === "create"
-                ? "录入记账凭证"
-                : `编辑凭证 ${voucherNoDisplay ?? ""}`}
-            </h1>
-            <p className="text-[11px] text-slate-500">
-              键盘流快捷键：拼音/编码搜索科目 · 摘要输 <kbd className="rounded border bg-slate-100 px-1 font-mono">..</kbd> 复制上行 / <kbd className="rounded border bg-slate-100 px-1 font-mono">//</kbd> 复制首行 · 金额按 <kbd className="rounded border bg-slate-100 px-1 font-mono">=</kbd> 或 <kbd className="rounded border bg-slate-100 px-1 font-mono">Space</kbd> 自动找平 · <kbd className="rounded border bg-slate-100 px-1 font-mono">Ctrl+S</kbd> 保存
-            </p>
-          </div>
+          <h1 className="text-2xl font-light tracking-tight text-[#1e2433]">
+            {mode === "create"
+              ? "录入记账凭证"
+              : `编辑凭证 ${voucherNoDisplay ?? ""}`}
+          </h1>
         </div>
         {!isDisabled && (
           <button
@@ -727,12 +726,12 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
             </label>
             <label className="flex items-center gap-1.5">
               <span className="text-slate-500">记账日期</span>
-              <input
-                type="date"
+              <DatePicker
                 disabled={isDisabled}
                 value={voucherDate}
-                onChange={(e) => setVoucherDate(e.target.value)}
-                className="num rounded border border-slate-300 bg-white px-2.5 py-1 text-xs disabled:bg-slate-100"
+                onChange={setVoucherDate}
+                ariaLabel="记账日期"
+                className="w-36"
               />
             </label>
             <span className="rounded bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-700">
@@ -837,91 +836,93 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
                       </td>
 
                       {/* 会计科目 + 辅助核算内联选择 */}
-                      <td className="relative px-2 py-1.5">
-                        <input
-                          ref={(el) => setCellRef(`${idx}:account`, el)}
-                          type="text"
-                          disabled={isDisabled}
-                          data-testid={`voucher-line-${idx}-account`}
-                          value={row.accountQuery}
-                          onFocus={() => {
-                            setActiveAccountRow(idx);
-                            setAccountCursor(0);
-                          }}
-                          onBlur={() => setTimeout(() => setActiveAccountRow(null), 160)}
-                          onChange={(e) => {
-                            updateLine(idx, { accountQuery: e.target.value, accountId: "" });
-                            setActiveAccountRow(idx);
-                            setAccountCursor(0);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === "ArrowDown") {
-                              e.preventDefault();
+                      <td className="px-2 py-1.5">
+                        <div className="relative">
+                          <input
+                            ref={(el) => setCellRef(`${idx}:account`, el)}
+                            type="text"
+                            disabled={isDisabled}
+                            data-testid={`voucher-line-${idx}-account`}
+                            value={row.accountQuery}
+                            onFocus={() => {
                               setActiveAccountRow(idx);
-                              setAccountCursor((c) =>
-                                Math.min(c + 1, Math.max(0, accountMatches.length - 1)),
-                              );
-                            } else if (e.key === "ArrowUp") {
-                              e.preventDefault();
-                              setAccountCursor((c) => Math.max(0, c - 1));
-                            } else if (e.key === "Enter") {
-                              e.preventDefault();
-                              if (accountMatches.length > 0) {
-                                selectAccount(idx, accountMatches[accountCursor] ?? accountMatches[0]);
-                              } else {
-                                focusCell(`${idx}:debit`);
+                              setAccountCursor(0);
+                            }}
+                            onBlur={() => setTimeout(() => setActiveAccountRow(null), 160)}
+                            onChange={(e) => {
+                              updateLine(idx, { accountQuery: e.target.value, accountId: "" });
+                              setActiveAccountRow(idx);
+                              setAccountCursor(0);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "ArrowDown") {
+                                e.preventDefault();
+                                setActiveAccountRow(idx);
+                                setAccountCursor((c) =>
+                                  Math.min(c + 1, Math.max(0, accountMatches.length - 1)),
+                                );
+                              } else if (e.key === "ArrowUp") {
+                                e.preventDefault();
+                                setAccountCursor((c) => Math.max(0, c - 1));
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                                if (accountMatches.length > 0) {
+                                  selectAccount(idx, accountMatches[accountCursor] ?? accountMatches[0]);
+                                } else {
+                                  focusCell(`${idx}:debit`);
+                                }
+                              } else if (e.key === "Escape") {
+                                setActiveAccountRow(null);
                               }
-                            } else if (e.key === "Escape") {
-                              setActiveAccountRow(null);
-                            }
-                          }}
-                          placeholder="输入编码/名称/拼音首字母（如 zyywsr）"
-                          className={`w-full rounded border px-2.5 py-1.5 text-xs focus:outline-none disabled:bg-slate-100 ${
-                            row.accountId
-                              ? "border-emerald-300 bg-emerald-50/30 font-medium text-slate-900 focus:border-teal-600"
-                              : "border-slate-200 bg-white focus:border-teal-600"
-                          }`}
-                        />
+                            }}
+                            placeholder="输入编码/名称/拼音首字母（如 zyywsr）"
+                            className={`w-full rounded border px-2.5 py-1.5 text-xs focus:outline-none disabled:bg-slate-100 ${
+                              row.accountId
+                                ? "border-emerald-300 bg-emerald-50/30 font-medium text-slate-900 focus:border-teal-600"
+                                : "border-slate-200 bg-white focus:border-teal-600"
+                            }`}
+                          />
 
-                        {activeAccountRow === idx && !isDisabled && (
-                          <div className="absolute left-2 right-2 top-[34px] z-30 mt-0.5 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl">
-                            {accountMatches.length === 0 ? (
-                              <div className="px-3 py-2 text-center text-[11px] text-slate-400">
-                                无匹配的启用末级科目
-                              </div>
-                            ) : (
-                              accountMatches.map((acct, mIdx) => (
-                                <button
-                                  key={acct.id}
-                                  type="button"
-                                  data-testid={`account-option-${acct.code}`}
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    selectAccount(idx, acct);
-                                  }}
-                                  className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
-                                    mIdx === accountCursor
-                                      ? "bg-emerald-100 text-emerald-950"
-                                      : "text-slate-700 hover:bg-slate-50"
-                                  }`}
-                                >
-                                  <span>
-                                    <span className="num mr-2 font-mono text-slate-500">
-                                      {acct.code}
+                          {activeAccountRow === idx && !isDisabled && (
+                            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-xl">
+                              {accountMatches.length === 0 ? (
+                                <div className="px-3 py-2 text-center text-[11px] text-slate-400">
+                                  无匹配的启用末级科目
+                                </div>
+                              ) : (
+                                accountMatches.map((acct, mIdx) => (
+                                  <button
+                                    key={acct.id}
+                                    type="button"
+                                    data-testid={`account-option-${acct.code}`}
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      selectAccount(idx, acct);
+                                    }}
+                                    className={`flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs ${
+                                      mIdx === accountCursor
+                                        ? "bg-emerald-100 text-emerald-950"
+                                        : "text-slate-700 hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    <span>
+                                      <span className="num mr-2 font-mono text-slate-500">
+                                        {acct.code}
+                                      </span>
+                                      <span className="font-medium">{acct.name}</span>
                                     </span>
-                                    <span className="font-medium">{acct.name}</span>
-                                  </span>
-                                  <span className="text-[10px] text-slate-400">
-                                    {acct.normal_balance === "DEBIT" ? "借" : "贷"}
-                                    {acct.aux_types.length > 0
-                                      ? ` · ${acct.aux_types.map((t) => AUX_LABELS[t]).join("/")}`
-                                      : ""}
-                                  </span>
-                                </button>
-                              ))
-                            )}
-                          </div>
-                        )}
+                                    <span className="text-[10px] text-slate-400">
+                                      {acct.normal_balance === "DEBIT" ? "借" : "贷"}
+                                      {acct.aux_types.length > 0
+                                        ? ` · ${acct.aux_types.map((t) => AUX_LABELS[t]).join("/")}`
+                                        : ""}
+                                    </span>
+                                  </button>
+                                ))
+                              )}
+                            </div>
+                          )}
+                        </div>
 
                         {selectedAcct && selectedAcct.aux_types.length > 0 && (
                           <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -961,7 +962,7 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
                                         setQuickAuxCode("");
                                         setQuickAuxName("");
                                       }}
-                                      className="rounded px-1 text-[10px] text-teal-700 hover:bg-teal-50"
+                                      className="rounded px-1 text-[10px] text-[#3c436b] hover:bg-[#eef0f7]"
                                       title={`快速新建${AUX_LABELS[auxType]}`}
                                     >
                                       +新建
@@ -1067,7 +1068,7 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
                     <button
                       type="button"
                       onClick={() => void handleDownloadAttachment(att)}
-                      className="inline-flex items-center gap-1 text-teal-700 hover:underline"
+                      className="inline-flex items-center gap-1 text-[#3c436b] hover:underline"
                     >
                       <Download className="h-3.5 w-3.5" />
                       下载
@@ -1090,7 +1091,7 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
       )}
 
       {/* 吸底 TotalLines 合计与保存操作条 */}
-      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white/95 px-5 py-3 shadow-lg backdrop-blur">
+      <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e3e7f1] bg-white/95 px-5 py-3 shadow-[0_12px_32px_-12px_rgba(30,36,51,0.16)] backdrop-blur">
         <div className="flex flex-wrap items-center gap-5 text-xs">
           <div>
             <div className="text-[10px] text-slate-400">人民币大写</div>
@@ -1144,7 +1145,7 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSave(true)}
-                className="rounded-lg border border-emerald-600 px-3.5 py-2 text-xs font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-60"
+                className="rounded-lg border border-[#168a5a] px-3.5 py-2 text-xs font-medium text-[#16794d] transition hover:bg-[#f3f9f6] disabled:opacity-60"
               >
                 保存并新增
               </button>
@@ -1153,7 +1154,7 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
               type="button"
               disabled={saving}
               onClick={() => void handleSave(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#168a5a] px-4 py-2 text-xs font-medium text-white shadow-xs transition hover:bg-[#12744b] disabled:opacity-60"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? "保存中…" : "保存草稿"}
@@ -1163,58 +1164,53 @@ export function VoucherEditor({ mode, voucherId }: VoucherEditorProps) {
       </div>
 
       {/* 快速新建辅助核算浮层 */}
-      {quickAuxModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-slate-900/40"
-            onClick={() => setQuickAuxModal(null)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-sm rounded-xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-semibold text-slate-900">
-              快速新建{AUX_LABELS[quickAuxModal.auxType]}档案
-            </h3>
-            <div className="mt-3 space-y-3 text-xs">
-              <div>
-                <label className="mb-1 block text-slate-600">编码</label>
-                <input
-                  autoFocus
-                  value={quickAuxCode}
-                  onChange={(e) => setQuickAuxCode(e.target.value)}
-                  placeholder="例如：C002"
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-slate-600">名称</label>
-                <input
-                  value={quickAuxName}
-                  onChange={(e) => setQuickAuxName(e.target.value)}
-                  placeholder={`输入${AUX_LABELS[quickAuxModal.auxType]}名称`}
-                  className="w-full rounded border border-slate-300 px-2.5 py-1.5"
-                />
-              </div>
+      <Dialog
+        open={Boolean(quickAuxModal)}
+        onOpenChange={(open) => {
+          if (!open) setQuickAuxModal(null);
+        }}
+      >
+        <DialogContent className="max-w-sm p-5">
+          <DialogHeader className="p-0">
+            <DialogTitle className="text-sm font-semibold text-slate-900">
+              快速新建{quickAuxModal ? AUX_LABELS[quickAuxModal.auxType] : ""}档案
+            </DialogTitle>
+          </DialogHeader>
+          <div className="mt-3 space-y-3 text-xs">
+            <div>
+              <label className="mb-1 block text-slate-600">编码</label>
+              <Input
+                autoFocus
+                value={quickAuxCode}
+                onChange={(e) => setQuickAuxCode(e.target.value)}
+                placeholder="例如：C002"
+                className="font-mono text-xs"
+              />
             </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setQuickAuxModal(null)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={quickAuxSaving}
-                onClick={() => void handleQuickCreateAux()}
-                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                创建并选中
-              </button>
+            <div>
+              <label className="mb-1 block text-slate-600">名称</label>
+              <Input
+                value={quickAuxName}
+                onChange={(e) => setQuickAuxName(e.target.value)}
+                placeholder={`输入${quickAuxModal ? AUX_LABELS[quickAuxModal.auxType] : ""}名称`}
+                className="text-xs"
+              />
             </div>
           </div>
-        </div>
-      )}
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setQuickAuxModal(null)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              disabled={quickAuxSaving}
+              onClick={() => void handleQuickCreateAux()}
+            >
+              创建并选中
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

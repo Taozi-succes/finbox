@@ -1,13 +1,22 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #f4f6f9;
+  --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
-  --bg-rail: #0f172a;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --accent-primary: #059669;
-  --accent-secondary: #0d9488;
+  --bg-rail-outer: #e9edf7;
+  --bg-rail-inner: #f6f7fb;
+  --bg-subtle: #f8f9fc;
+  --bg-report-backdrop: #f3f5fa;
+  --border-hairline: #eceef4;
+  --border-subtle: #dfe4ee;
+  --text-primary: #1e2433;
+  --text-secondary: #525b73;
+  --text-muted: #8a92a6;
+  --accent-primary: #168a5a;
+  --accent-secondary: #12744b;
+  --accent-indigo: #55588b;
+  --chart-inflow: #74b466;
+  --chart-outflow: #ef737d;
 }
 
 html,
@@ -15,10 +24,11 @@ body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family:
+    "Inter",
     "PingFang SC",
+    "Noto Sans SC",
     "Hiragino Sans GB",
     "Microsoft YaHei",
-    "Noto Sans SC",
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
@@ -30,4 +40,179 @@ body {
 
 .num {
   font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* 高密度财务数据网格（浅色吸顶表头、柔和细分割线） */
+.fin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.fin-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background-color: rgba(250, 251, 254, 0.96);
+  backdrop-filter: blur(4px);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-weight: 500;
+  padding: 0.625rem 0.75rem;
+  white-space: nowrap;
+}
+
+.fin-table tbody td {
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 0.5625rem 0.75rem;
+  vertical-align: middle;
+}
+
+.fin-table tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.fin-table tbody tr:hover {
+  background-color: rgba(244, 246, 252, 0.85);
+}
+
+.fin-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* 极简无边框水平分割线表格（用于驾驶舱与轻盈列表视图） */
+.fin-table-clean {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+}
+
+.fin-table-clean thead th {
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-weight: 500;
+  padding: 0.625rem 0.5rem;
+  white-space: nowrap;
+}
+
+.fin-table-clean tbody td {
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 0.6875rem 0.5rem;
+  vertical-align: middle;
+}
+
+.fin-table-clean tbody tr {
+  transition: background-color 120ms ease;
+}
+
+.fin-table-clean tbody tr:hover {
+  background-color: rgba(246, 247, 251, 0.7);
+}
+
+.fin-table-clean tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.fin-table-clean thead th:first-child,
+.fin-table-clean tbody td:first-child {
+  padding-left: 0;
+}
+
+.fin-table-clean thead th:last-child,
+.fin-table-clean tbody td:last-child {
+  padding-right: 0;
+}
+
+/* 居中审计纸张式财务报表容器 */
+.report-backdrop {
+  background-color: var(--bg-report-backdrop);
+  border: 1px solid var(--border-hairline);
+  border-radius: 1rem;
+  padding: 1.5rem 1.25rem;
+}
+
+@media (min-width: 1024px) {
+  .report-backdrop {
+    padding: 2rem 2rem;
+  }
+}
+
+.report-sheet {
+  margin-left: auto;
+  margin-right: auto;
+  background-color: #ffffff;
+  border: 1px solid #e3e7f1;
+  border-radius: 0.75rem;
+  box-shadow: 0 12px 32px -20px rgba(30, 36, 51, 0.22);
+  overflow: hidden;
+}
+
+.report-total-row td {
+  background-color: #f3f9f6;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-top: 1px solid #c5ddd1;
+  border-bottom: 3px double #75b397;
+}
+
+/* 柔和滚动条 */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(138, 146, 166, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(82, 91, 115, 0.55);
+}
+
+@keyframes fin-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fin-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes fin-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.animate-fade-in {
+  animation: fin-fade-in 150ms ease-out both;
+}
+
+.animate-slide-up {
+  animation: fin-slide-up 170ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, #f3f5fa 25%, #e6eaf3 50%, #f3f5fa 75%);
+  background-size: 200% 100%;
+  animation: fin-shimmer 1.4s ease-in-out infinite;
 }

@@ -6,15 +6,28 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  FileSpreadsheet,
   Plus,
   RefreshCw,
   Undo2,
   UserMinus,
+  Users,
   Wand2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { useToast } from "@/components/ToastProvider";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
+import { EmptyState, NoBookEmptyState, PageHeader, StatStrip } from "@/components/UiPrimitives";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FilterBar } from "@/components/ui/filter-bar";
+import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { PeriodInput } from "@/components/ui/period-input";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { NativeSelect } from "@/components/ui/select";
 import {
   ApiError,
   apiFetchBlob,
@@ -29,16 +42,17 @@ import {
   type PayrollRunSummary,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatCents, formatMoneyStr, toCents } from "@/lib/money";
+import { formatCents, formatMoneyStr, formatRmb, toCents } from "@/lib/money";
 
 const RUN_STATUS_BADGES: Record<string, { label: string; cls: string }> = {
   DRAFT: { label: "草稿待确认", cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20" },
   CONFIRMED: { label: "已确认待发放", cls: "bg-sky-50 text-sky-700 ring-1 ring-sky-600/20" },
-  PAID: { label: "已生凭证/已发放", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
+  PAID: { label: "已生凭证/已发放", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
 };
 
 export default function PayrollPage() {
   const { activeBook, role } = useAuth();
+  const toastApi = useToast();
   const bookId = activeBook?.id ?? null;
   const canEdit =
     role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT" || role === "ACCOUNTANT";
@@ -55,7 +69,6 @@ export default function PayrollPage() {
   const [voucherMode, setVoucherMode] = useState<"BOTH" | "ACCRUAL" | "PAYMENT">("BOTH");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const [empModalOpen, setEmpModalOpen] = useState(false);
   const [editingEmp, setEditingEmp] = useState<EmployeeItem | null>(null);
@@ -114,7 +127,6 @@ export default function PayrollPage() {
     setYtdData(null);
     setVoucherDrawerId(null);
     setError(null);
-    setToast(null);
     if (activeBook) {
       const defExp = activeBook.accounting_standard === "ENTERPRISE" ? "660201" : "560201";
       setPeriod(activeBook.current_period);
@@ -181,7 +193,7 @@ export default function PayrollPage() {
         body: { period },
       });
       setActiveRun(det);
-      setToast(`${det.period} 工资表已生成（共 ${det.employee_count} 人）`);
+      toastApi.success(`${det.period} 工资表已生成（共 ${det.employee_count} 人）`);
       const runList = await apiRequest<PayrollRunSummary[]>(`/books/${bookId}/payroll/runs`);
       setRuns(runList);
     } catch (err) {
@@ -201,7 +213,7 @@ export default function PayrollPage() {
         { method: "POST" },
       );
       setActiveRun(det);
-      setToast(`${det.period} 工资表已确认，可生成凭证或导出扣缴端 Excel`);
+      toastApi.success(`${det.period} 工资表已确认，可生成凭证或导出扣缴端 Excel`);
       const runList = await apiRequest<PayrollRunSummary[]>(`/books/${bookId}/payroll/runs`);
       setRuns(runList);
     } catch (err) {
@@ -221,7 +233,7 @@ export default function PayrollPage() {
         { method: "POST" },
       );
       setActiveRun(det);
-      setToast(`${det.period} 工资表已退回草稿`);
+      toastApi.success(`${det.period} 工资表已退回草稿`);
       const runList = await apiRequest<PayrollRunSummary[]>(`/books/${bookId}/payroll/runs`);
       setRuns(runList);
     } catch (err) {
@@ -249,7 +261,7 @@ export default function PayrollPage() {
         },
       );
       setActiveRun(det);
-      setToast(
+      toastApi.success(
         `${det.period} 薪酬凭证已生成${det.accrual_voucher_no ? `：计提 ${det.accrual_voucher_no}` : ""}${det.payment_voucher_no ? ` · 发放 ${det.payment_voucher_no}` : ""}`,
       );
       const runList = await apiRequest<PayrollRunSummary[]>(`/books/${bookId}/payroll/runs`);
@@ -303,7 +315,7 @@ export default function PayrollPage() {
             ded_other: empForm.ded_other,
           },
         });
-        setToast(`员工 ${empForm.name} 档案已更新`);
+        toastApi.success(`员工 ${empForm.name} 档案已更新`);
       } else {
         const created = await apiRequest<EmployeeItem>(`/books/${bookId}/payroll/employees`, {
           method: "POST",
@@ -314,7 +326,7 @@ export default function PayrollPage() {
             expense_account_code: empForm.expense_account_code || null,
           },
         });
-        setToast(`员工 ${created.emp_code} ${created.name} 已建档`);
+        toastApi.success(`员工 ${created.emp_code} ${created.name} 已建档`);
       }
       setEmpModalOpen(false);
       setEditingEmp(null);
@@ -334,7 +346,7 @@ export default function PayrollPage() {
       );
       setActiveRun(det);
       setEditItem(null);
-      setToast(`${editItem.employee_name} 当月薪资已更新并自动重算个税`);
+      toastApi.success(`${editItem.employee_name} 当月薪资已更新并自动重算个税`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "更新工资明细失败");
     }
@@ -348,7 +360,7 @@ export default function PayrollPage() {
         method: "POST",
         body: { leave_date: leaveDate },
       });
-      setToast(`员工 ${resignEmp.name} 已办理离职并级联重算草稿工资表`);
+      toastApi.success(`员工 ${resignEmp.name} 已办理离职并级联重算草稿工资表`);
       setResignEmp(null);
       await loadAll();
     } catch (err) {
@@ -377,224 +389,185 @@ export default function PayrollPage() {
 
   return (
     <AppShell>
+      {!activeBook ? (
+        <NoBookEmptyState />
+      ) : (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">薪酬社保与个税中心</h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              自动拆算五险一金与七级累计预扣法个税（含年中入离职边界），一键生成计提/发放凭证与扣缴端 Excel。
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadAll()}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              刷新
-            </button>
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingEmp(null);
-                  setEmpForm((p) => ({
-                    ...p,
-                    name: "",
-                    id_number: "",
-                    phone: "",
-                  }));
-                  setEmpModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                新增员工
-              </button>
-            )}
-          </div>
-        </div>
+        <PageHeader
+          title="薪酬个税"
+          actions={
+            <>
+              <Button variant="outline" onClick={() => void loadAll()}>
+                <RefreshCw className="h-3.5 w-3.5" />
+                刷新
+              </Button>
+              {canEdit && (
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setEditingEmp(null);
+                    setEmpForm((p) => ({
+                      ...p,
+                      name: "",
+                      id_number: "",
+                      phone: "",
+                    }));
+                    setEmpModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  新增员工
+                </Button>
+              )}
+            </>
+          }
+        />
 
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-            {error}
-          </div>
-        )}
-        {toast && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
-            {toast}
-          </div>
-        )}
+        {error && <Alert tone="danger">{error}</Alert>}
 
-        <div className="flex w-fit items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 text-xs">
-          <button
-            type="button"
-            onClick={() => setTab("runs")}
-            className={`rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "runs" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            月度工资与个税
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("employees")}
-            className={`rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "employees" ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            员工档案与社保扣除（{employees.length}）
-          </button>
-        </div>
+        <SegmentedControl
+          value={tab}
+          options={[
+            { value: "runs", label: "月度工资与个税" },
+            { value: "employees", label: `员工档案与社保扣除（${employees.length}）` },
+          ]}
+          onChange={setTab}
+        />
 
         {tab === "runs" && (
           <div className="space-y-4">
             {/* 期间工具栏 */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <label className="flex items-center gap-1.5 text-slate-600">
-                  所属期
-                  <input
-                    value={period}
-                    onChange={(e) => setPeriod(e.target.value)}
-                    placeholder="YYYY-MM"
-                    className="num w-28 rounded border border-slate-200 px-2.5 py-1 font-mono"
-                  />
-                </label>
-                {canEdit && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleGenerateRun()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    <Calculator className="h-3.5 w-3.5" />
-                    生成 / 重算工资表
-                  </button>
-                )}
-                {runs.length > 0 && (
-                  <select
-                    value={activeRun?.id ?? ""}
-                    onChange={(e) => {
-                      if (e.target.value) void openRun(e.target.value);
-                    }}
-                    className="rounded border border-slate-200 px-2 py-1"
-                  >
-                    {runs.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.period}（{r.employee_count}人）
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {runBadge && (
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${runBadge.cls}`}>
-                    {runBadge.label}
-                  </span>
-                )}
-              </div>
-
-              {activeRun && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleExportExcel()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 font-medium text-teal-800 hover:bg-teal-100"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    导出扣缴端 Excel
-                  </button>
-                  {canEdit && activeRun.status === "DRAFT" && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleConfirmRun()}
-                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 font-medium text-white hover:bg-sky-700"
+            <FilterBar
+              right={
+                activeRun ? (
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={() => void handleExportExcel()}
+                      className="text-[#3c436b]"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      确认工资表
-                    </button>
-                  )}
-                  {canAutoPost &&
-                    activeRun.status === "CONFIRMED" &&
-                    !activeRun.accrual_voucher_id &&
-                    !activeRun.payment_voucher_id && (
-                      <button
-                        type="button"
+                      <Download className="h-3.5 w-3.5" />
+                      导出扣缴端 Excel
+                    </Button>
+                    {canEdit && activeRun.status === "DRAFT" && (
+                      <Button
+                        variant="outline"
                         disabled={busy}
-                        onClick={() => void handleReopenRun()}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
+                        onClick={() => void handleConfirmRun()}
+                        className="border-sky-600 bg-sky-600 text-white hover:bg-sky-700"
                       >
-                        <Undo2 className="h-3.5 w-3.5" />
-                        撤回修改
-                      </button>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        确认工资表
+                      </Button>
                     )}
-                </div>
+                    {canAutoPost &&
+                      activeRun.status === "CONFIRMED" &&
+                      !activeRun.accrual_voucher_id &&
+                      !activeRun.payment_voucher_id && (
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void handleReopenRun()}
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          撤回修改
+                        </Button>
+                      )}
+                  </>
+                ) : undefined
+              }
+            >
+              <PeriodInput
+                value={period}
+                onChange={setPeriod}
+                label="所属期"
+                ariaLabel="工资所属期"
+              />
+              {canEdit && (
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => void handleGenerateRun()}
+                >
+                  <Calculator className="h-3.5 w-3.5" />
+                  生成 / 重算工资表
+                </Button>
               )}
-            </div>
+              {runs.length > 0 && (
+                <NativeSelect
+                  value={activeRun?.id ?? ""}
+                  onChange={(e) => {
+                    if (e.target.value) void openRun(e.target.value);
+                  }}
+                >
+                  {runs.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.period}（{r.employee_count}人）
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+              {runBadge && (
+                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${runBadge.cls}`}>
+                  {runBadge.label}
+                </span>
+              )}
+            </FilterBar>
 
             {activeRun && (
               <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">应发合计（{activeRun.employee_count}人）</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-slate-900">
-                      ¥{formatMoneyStr(activeRun.total_gross_pay)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">个人五险一金</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-slate-700">
-                      ¥
-                      {formatCents(
+                <StatStrip
+                  items={[
+                    {
+                      label: `应发合计（${activeRun.employee_count}人）`,
+                      value: formatRmb(activeRun.total_gross_pay),
+                    },
+                    {
+                      label: "个人五险一金",
+                      value: formatCents(
                         toCents(activeRun.total_personal_social_security) +
                           toCents(activeRun.total_personal_housing_fund),
-                        false,
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">单位五险一金</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-amber-700">
-                      ¥
-                      {formatCents(
+                        true,
+                      ),
+                    },
+                    {
+                      label: "单位五险一金",
+                      value: formatCents(
                         toCents(activeRun.total_company_social_security) +
                           toCents(activeRun.total_company_housing_fund),
-                        false,
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">本期代扣个税</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-rose-600">
-                      ¥{formatMoneyStr(activeRun.total_iit)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">实发工资合计</div>
-                    <div className="num mt-1 font-mono text-base font-semibold text-emerald-700">
-                      ¥{formatMoneyStr(activeRun.total_net_pay)}
-                    </div>
-                  </div>
-                </div>
+                        true,
+                      ),
+                      tone: "warning",
+                    },
+                    {
+                      label: "本期代扣个税",
+                      value: formatRmb(activeRun.total_iit),
+                      tone: "danger",
+                    },
+                    {
+                      label: "实发工资合计",
+                      value: formatRmb(activeRun.total_net_pay),
+                      tone: "success",
+                    },
+                  ]}
+                />
 
                 {/* 凭证生成与穿透条 */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eceef4] bg-[#fafbfe] px-4 py-2.5 text-xs">
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="font-medium text-slate-700">关联凭证：</span>
+                    <span className="font-medium text-[#525b73]">关联凭证：</span>
                     <span>
                       计提凭证：
                       {activeRun.accrual_voucher_id && activeRun.accrual_voucher_no ? (
                         <button
                           type="button"
                           onClick={() => setVoucherDrawerId(activeRun.accrual_voucher_id)}
-                          className="num ml-1 font-mono font-semibold text-emerald-700 underline"
+                          className="num ml-1 font-mono font-semibold text-[#3c436b] underline decoration-[#c3cbe0]"
                         >
                           {activeRun.accrual_voucher_no}
                         </button>
                       ) : (
-                        <span className="ml-1 text-slate-400">未生成</span>
+                        <span className="ml-1 text-[#8a92a6]">未生成</span>
                       )}
                     </span>
                     <span>
@@ -603,12 +576,12 @@ export default function PayrollPage() {
                         <button
                           type="button"
                           onClick={() => setVoucherDrawerId(activeRun.payment_voucher_id)}
-                          className="num ml-1 font-mono font-semibold text-emerald-700 underline"
+                          className="num ml-1 font-mono font-semibold text-[#3c436b] underline decoration-[#c3cbe0]"
                         >
                           {activeRun.payment_voucher_no}
                         </button>
                       ) : (
-                        <span className="ml-1 text-slate-400">未生成</span>
+                        <span className="ml-1 text-[#8a92a6]">未生成</span>
                       )}
                     </span>
                   </div>
@@ -617,19 +590,18 @@ export default function PayrollPage() {
                     activeRun.status !== "DRAFT" &&
                     (!activeRun.accrual_voucher_id || !activeRun.payment_voucher_id) && (
                       <div className="flex flex-wrap items-center gap-2">
-                        <select
+                        <NativeSelect
                           value={voucherMode}
                           onChange={(e) =>
                             setVoucherMode(e.target.value as "BOTH" | "ACCRUAL" | "PAYMENT")
                           }
-                          className="rounded border border-slate-200 px-2 py-1"
                         >
                           <option value="BOTH">计提 + 发放双凭证</option>
                           <option value="ACCRUAL">仅计提凭证</option>
                           <option value="PAYMENT">仅发放凭证</option>
-                        </select>
+                        </NativeSelect>
                         {canAutoPost && (
-                          <label className="inline-flex items-center gap-1 text-slate-600">
+                          <label className="inline-flex items-center gap-1 text-[#525b73]">
                             <input
                               type="checkbox"
                               checked={autoPost}
@@ -638,23 +610,22 @@ export default function PayrollPage() {
                             自动过账
                           </label>
                         )}
-                        <button
-                          type="button"
+                        <Button
+                          variant="primary"
                           disabled={busy}
                           onClick={() => void handleGenerateVouchers()}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700"
                         >
                           <Wand2 className="h-3.5 w-3.5" />
                           生成工资凭证
-                        </button>
+                        </Button>
                       </div>
                     )}
                 </div>
 
-                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-                  <table className="w-full border-collapse text-xs">
+                <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+                  <table className="fin-table">
                     <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                      <tr className="text-[#525b73]">
                         <th className="px-3 py-2 text-left font-medium">工号 / 姓名</th>
                         <th className="px-3 py-2 text-right font-medium">应发合计</th>
                         <th className="px-3 py-2 text-right font-medium">个人五险一金</th>
@@ -663,10 +634,10 @@ export default function PayrollPage() {
                         <th className="px-3 py-2 text-center font-medium">税率档</th>
                         <th className="px-3 py-2 text-right font-medium">本期个税</th>
                         <th className="px-3 py-2 text-right font-medium">实发工资</th>
-                        <th className="px-3 py-2 text-right font-medium">操作</th>
+                        <th className="w-12 px-3 py-2 text-right font-medium" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {activeRun.items.map((it) => {
                         const ratePct = (Number(it.tax_rate) * 100).toFixed(0);
                         const perDed = formatCents(
@@ -675,46 +646,47 @@ export default function PayrollPage() {
                           false,
                         );
                         return (
-                          <tr key={it.id} className="hover:bg-slate-50/60">
+                          <tr key={it.id}>
                             <td className="px-3 py-2.5">
                               <button
                                 type="button"
                                 onClick={() => void openYtd(it.employee_id, it.tax_year)}
                                 className="text-left hover:underline"
                               >
-                                <div className="num font-mono text-[11px] text-slate-500">
+                                <div className="num font-mono text-[11px] text-[#8a92a6]">
                                   {it.emp_code}
                                 </div>
-                                <div className="font-medium text-teal-800">{it.employee_name}</div>
+                                <div className="font-medium text-[#3c436b]">{it.employee_name}</div>
                               </button>
                             </td>
                             <td className="num px-3 py-2.5 text-right font-mono">
                               {formatMoneyStr(it.gross_pay)}
                             </td>
-                            <td className="num px-3 py-2.5 text-right font-mono text-slate-600">
+                            <td className="num px-3 py-2.5 text-right font-mono text-[#525b73]">
                               {formatMoneyStr(perDed)}
                             </td>
-                            <td className="num px-3 py-2.5 text-right font-mono text-slate-600">
+                            <td className="num px-3 py-2.5 text-right font-mono text-[#525b73]">
                               {formatMoneyStr(it.special_additional_deduction)}
                             </td>
-                            <td className="num px-3 py-2.5 text-right font-mono text-slate-600">
+                            <td className="num px-3 py-2.5 text-right font-mono text-[#525b73]">
                               {formatMoneyStr(it.ytd_taxable_income)}
                             </td>
                             <td className="px-3 py-2.5 text-center">
-                              <span className="num rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                              <span className="num rounded bg-[#f3f5fa] px-1.5 py-0.5 font-mono text-[10px] text-[#525b73]">
                                 {ratePct}%
                               </span>
                             </td>
                             <td className="num px-3 py-2.5 text-right font-mono font-semibold text-rose-600">
                               {formatMoneyStr(it.current_iit)}
                             </td>
-                            <td className="num px-3 py-2.5 text-right font-mono font-semibold text-emerald-700">
+                            <td className="num px-3 py-2.5 text-right font-mono font-semibold text-[#16794d]">
                               {formatMoneyStr(it.net_pay)}
                             </td>
                             <td className="px-3 py-2.5 text-right">
                               {canEdit && activeRun.status === "DRAFT" && (
-                                <button
-                                  type="button"
+                                <Button
+                                  variant="outline"
+                                  size="sm"
                                   onClick={() => {
                                     setEditItem(it);
                                     setItemForm({
@@ -731,11 +703,10 @@ export default function PayrollPage() {
                                       remark: it.remark,
                                     });
                                   }}
-                                  className="rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50"
                                 >
-                                  <Edit3 className="mr-0.5 inline h-3 w-3" />
+                                  <Edit3 className="h-3 w-3" />
                                   调整
-                                </button>
+                                </Button>
                               )}
                             </td>
                           </tr>
@@ -748,136 +719,139 @@ export default function PayrollPage() {
             )}
 
             {!activeRun && (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-white py-12 text-center text-xs text-slate-500">
-                当前尚无月度工资表，请先在「员工档案」添加员工后点击上方「生成 / 重算工资表」。
-              </div>
+              <EmptyState
+                icon={<Users className="h-6 w-6 text-[#8a92a6]" />}
+                title="暂无月度工资表"
+              />
             )}
           </div>
         )}
 
         {tab === "employees" && (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                  <th className="px-3 py-2 text-left font-medium">工号 / 姓名</th>
-                  <th className="px-3 py-2 text-left font-medium">证照号码</th>
-                  <th className="px-3 py-2 text-left font-medium">部门 / 费用科目</th>
-                  <th className="px-3 py-2 text-left font-medium">入职日期</th>
-                  <th className="px-3 py-2 text-right font-medium">基本工资</th>
-                  <th className="px-3 py-2 text-right font-medium">社保/公积金基数</th>
-                  <th className="px-3 py-2 text-right font-medium">专项附加/月</th>
-                  <th className="px-3 py-2 text-center font-medium">状态</th>
-                  <th className="px-3 py-2 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {employees.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400">
-                      暂无员工档案，点击右上角「新增员工」创建花名册
-                    </td>
+          employees.length === 0 ? (
+            <EmptyState
+              icon={<Users className="h-6 w-6 text-[#8a92a6]" />}
+              title="暂无员工档案"
+              action={
+                canEdit ? (
+                  <Button variant="primary" onClick={() => setEmpModalOpen(true)}>
+                    <Plus className="h-3.5 w-3.5" />
+                    新增员工
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+              <table className="fin-table">
+                <thead>
+                  <tr className="text-[#525b73]">
+                    <th className="px-3 py-2 text-left font-medium">工号 / 姓名</th>
+                    <th className="px-3 py-2 text-left font-medium">证照号码</th>
+                    <th className="px-3 py-2 text-left font-medium">部门 / 费用科目</th>
+                    <th className="px-3 py-2 text-left font-medium">入职日期</th>
+                    <th className="px-3 py-2 text-right font-medium">基本工资</th>
+                    <th className="px-3 py-2 text-right font-medium">社保/公积金基数</th>
+                    <th className="px-3 py-2 text-right font-medium">专项附加/月</th>
+                    <th className="px-3 py-2 text-center font-medium">状态</th>
+                    <th className="w-12 px-3 py-2 text-right font-medium" />
                   </tr>
-                )}
-                {employees.map((e) => (
-                  <tr key={e.id}>
-                    <td className="px-3 py-2.5">
-                      <div className="num font-mono text-[11px] text-slate-500">{e.emp_code}</div>
-                      <div className="font-medium text-slate-900">{e.name}</div>
-                    </td>
-                    <td className="num px-3 py-2.5 font-mono text-slate-600">{e.id_number}</td>
-                    <td className="px-3 py-2.5 text-slate-600">
-                      {e.department_name ?? "默认部门"} ·{" "}
-                      <span className="num font-mono">{e.expense_account_code}</span>
-                    </td>
-                    <td className="num px-3 py-2.5 text-slate-600">{e.hire_date}</td>
-                    <td className="num px-3 py-2.5 text-right font-mono">
-                      {formatMoneyStr(e.base_salary)}
-                    </td>
-                    <td className="num px-3 py-2.5 text-right font-mono text-slate-600">
-                      {formatMoneyStr(e.social_security_base)} /{" "}
-                      {formatMoneyStr(e.housing_fund_base)}
-                    </td>
-                    <td className="num px-3 py-2.5 text-right font-mono text-slate-600">
-                      {formatMoneyStr(e.monthly_special_additional_total)}
-                    </td>
-                    <td className="px-3 py-2.5 text-center">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          e.status === "ACTIVE"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-slate-100 text-slate-500"
-                        }`}
-                      >
-                        {e.status === "ACTIVE" ? "在职" : `离职(${e.leave_date ?? ""})`}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => void openYtd(e.id)}
-                          className="rounded border border-teal-200 px-2 py-0.5 text-[11px] text-teal-700"
+                </thead>
+                <tbody>
+                  {employees.map((e) => (
+                    <tr key={e.id}>
+                      <td className="px-3 py-2.5">
+                        <div className="num font-mono text-[11px] text-[#8a92a6]">{e.emp_code}</div>
+                        <div className="font-medium text-[#1e2433]">{e.name}</div>
+                      </td>
+                      <td className="num px-3 py-2.5 font-mono text-[#525b73]">{e.id_number}</td>
+                      <td className="px-3 py-2.5 text-[#525b73]">
+                        {e.department_name ?? "默认部门"} ·{" "}
+                        <span className="num font-mono">{e.expense_account_code}</span>
+                      </td>
+                      <td className="num px-3 py-2.5 text-[#525b73]">{e.hire_date}</td>
+                      <td className="num px-3 py-2.5 text-right font-mono">
+                        {formatMoneyStr(e.base_salary)}
+                      </td>
+                      <td className="num px-3 py-2.5 text-right font-mono text-[#525b73]">
+                        {formatMoneyStr(e.social_security_base)} /{" "}
+                        {formatMoneyStr(e.housing_fund_base)}
+                      </td>
+                      <td className="num px-3 py-2.5 text-right font-mono text-[#525b73]">
+                        {formatMoneyStr(e.monthly_special_additional_total)}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            e.status === "ACTIVE"
+                              ? "bg-[#edf7f1] text-[#16794d]"
+                              : "bg-[#f3f5fa] text-[#8a92a6]"
+                          }`}
                         >
-                          个税台账
-                        </button>
-                        {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingEmp(e);
-                              setEmpForm({
-                                name: e.name,
-                                id_number: e.id_number,
-                                phone: e.phone,
-                                department_aux_id: e.department_aux_id ?? "",
-                                expense_account_code: e.expense_account_code,
-                                hire_date: e.hire_date,
-                                base_salary: e.base_salary,
-                                post_allowance: e.post_allowance,
-                                social_security_base: e.social_security_base,
-                                housing_fund_base: e.housing_fund_base,
-                                ded_child_edu: e.ded_child_edu,
-                                ded_continuing_edu: e.ded_continuing_edu,
-                                ded_housing_loan: e.ded_housing_loan,
-                                ded_housing_rent: e.ded_housing_rent,
-                                ded_elderly_care: e.ded_elderly_care,
-                                ded_infant_care: e.ded_infant_care,
-                                ded_other: e.ded_other,
-                              });
-                              setEmpModalOpen(true);
-                            }}
-                            className="rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700"
-                          >
-                            编辑
-                          </button>
-                        )}
-                        {canEdit && e.status === "ACTIVE" && (
-                          <button
-                            type="button"
-                            onClick={() => setResignEmp(e)}
-                            className="rounded border border-rose-200 px-2 py-0.5 text-[11px] text-rose-700"
-                          >
-                            <UserMinus className="mr-0.5 inline h-3 w-3" />
-                            离职
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          {e.status === "ACTIVE" ? "在职" : `离职(${e.leave_date ?? ""})`}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        <RowActionMenu
+                          items={[
+                            {
+                              label: "个税台账",
+                              icon: <FileSpreadsheet className="h-3.5 w-3.5 text-[#3c436b]" />,
+                              onSelect: () => void openYtd(e.id),
+                            },
+                            {
+                              label: "编辑",
+                              icon: <Edit3 className="h-3.5 w-3.5 text-[#8a92a6]" />,
+                              hidden: !canEdit,
+                              onSelect: () => {
+                                setEditingEmp(e);
+                                setEmpForm({
+                                  name: e.name,
+                                  id_number: e.id_number,
+                                  phone: e.phone,
+                                  department_aux_id: e.department_aux_id ?? "",
+                                  expense_account_code: e.expense_account_code,
+                                  hire_date: e.hire_date,
+                                  base_salary: e.base_salary,
+                                  post_allowance: e.post_allowance,
+                                  social_security_base: e.social_security_base,
+                                  housing_fund_base: e.housing_fund_base,
+                                  ded_child_edu: e.ded_child_edu,
+                                  ded_continuing_edu: e.ded_continuing_edu,
+                                  ded_housing_loan: e.ded_housing_loan,
+                                  ded_housing_rent: e.ded_housing_rent,
+                                  ded_elderly_care: e.ded_elderly_care,
+                                  ded_infant_care: e.ded_infant_care,
+                                  ded_other: e.ded_other,
+                                });
+                                setEmpModalOpen(true);
+                              },
+                            },
+                            {
+                              label: "离职",
+                              icon: <UserMinus className="h-3.5 w-3.5" />,
+                              danger: true,
+                              hidden: !canEdit || e.status !== "ACTIVE",
+                              onSelect: () => setResignEmp(e),
+                            },
+                          ]}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </div>
+      )}
 
       {/* 新增/编辑员工抽屉 */}
       <Drawer
         open={empModalOpen}
         onClose={() => setEmpModalOpen(false)}
         title={editingEmp ? `编辑员工：${editingEmp.name}` : "新增员工档案"}
-        subtitle="自动创建 EMPLOYEE 辅助核算档案，支持专项附加扣除维护"
         widthClass="max-w-xl"
         footer={
           <div className="flex justify-end gap-2">
@@ -891,7 +865,7 @@ export default function PayrollPage() {
             <button
               type="button"
               onClick={() => void handleSaveEmployee()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#12744b]"
             >
               保存员工
             </button>
@@ -921,12 +895,11 @@ export default function PayrollPage() {
             </label>
             <label className="space-y-1">
               <span className="text-slate-600">入职日期 *</span>
-              <input
-                type="date"
+              <DatePicker
                 disabled={Boolean(editingEmp)}
                 value={empForm.hire_date}
-                onChange={(e) => setEmpForm((p) => ({ ...p, hire_date: e.target.value }))}
-                className="w-full rounded border border-slate-200 px-2.5 py-1.5 disabled:bg-slate-50"
+                onChange={(next) => setEmpForm((p) => ({ ...p, hire_date: next }))}
+                ariaLabel="入职日期"
               />
             </label>
             <label className="space-y-1">
@@ -1058,7 +1031,6 @@ export default function PayrollPage() {
         open={Boolean(editItem)}
         onClose={() => setEditItem(null)}
         title={editItem ? `调整工资：${editItem.employee_name}（${editItem.period}）` : "调整工资"}
-        subtitle="保存后立即重算该员工及后续草稿月份累计预扣个税"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1071,7 +1043,7 @@ export default function PayrollPage() {
             <button
               type="button"
               onClick={() => void handleSaveItem()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white"
             >
               保存并重算
             </button>
@@ -1195,15 +1167,14 @@ export default function PayrollPage() {
         }
       >
         <div className="space-y-3 text-xs">
-          <label className="block space-y-1">
-            <span className="text-slate-600">离职日期</span>
-            <input
-              type="date"
+          <div className="space-y-1">
+            <span className="block text-slate-600">离职日期</span>
+            <DatePicker
               value={leaveDate}
-              onChange={(e) => setLeaveDate(e.target.value)}
-              className="w-full rounded border border-slate-200 px-2.5 py-1.5"
+              onChange={setLeaveDate}
+              ariaLabel="离职日期"
             />
-          </label>
+          </div>
           <p className="text-[11px] text-slate-500">
             离职后将自动停止次月发薪，并级联重算离职月及后续草稿工资表的累计预扣个税。
           </p>
@@ -1220,7 +1191,7 @@ export default function PayrollPage() {
         {!ytdData ? (
           <div className="py-10 text-center text-xs text-slate-400">正在加载…</div>
         ) : (
-          <table className="w-full border-collapse text-xs">
+          <table className="fin-table">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
                 <th className="px-2 py-2 text-left">期间</th>

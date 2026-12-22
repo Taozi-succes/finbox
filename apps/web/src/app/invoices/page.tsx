@@ -5,18 +5,27 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  Eye,
   FileSpreadsheet,
   Plus,
   RefreshCw,
-  Search,
-  Sparkles,
   Trash2,
   Upload,
   Wand2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
+import { useToast } from "@/components/ToastProvider";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FilterBar, SearchInput } from "@/components/ui/filter-bar";
+import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { PeriodInput } from "@/components/ui/period-input";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
+import { NativeSelect } from "@/components/ui/select";
 import {
   ApiError,
   apiFetchBlob,
@@ -32,7 +41,8 @@ import {
   type InvoiceSummaryItem,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatFileSize, formatMoneyStr } from "@/lib/money";
+import { EmptyState, NoBookEmptyState, PageHeader, TableSkeleton } from "@/components/UiPrimitives";
+import { formatFileSize, formatMoneyStr, formatRmb } from "@/lib/money";
 
 const TYPE_LABELS: Record<string, string> = {
   DIGITAL_SPECIAL: "数电专票",
@@ -42,19 +52,20 @@ const TYPE_LABELS: Record<string, string> = {
 };
 
 const TITLE_BADGES: Record<string, { label: string; cls: string }> = {
-  PASS: { label: "抬头一致", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
+  PASS: { label: "抬头一致", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
   WARN: { label: "待复核", cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20" },
   MISMATCH: { label: "抬头不符", cls: "bg-rose-50 text-rose-700 ring-1 ring-rose-600/20" },
 };
 
 const STATUS_BADGES: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "待生凭证", cls: "bg-slate-100 text-slate-700" },
-  VOUCHERED: { label: "已生凭证", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
+  PENDING: { label: "待生凭证", cls: "bg-[#f3f5fa] text-[#525b73]" },
+  VOUCHERED: { label: "已生凭证", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
   VOIDED: { label: "已作废", cls: "bg-rose-50 text-rose-600" },
 };
 
 export default function InvoicesPage() {
   const { activeBook, role } = useAuth();
+  const toastApi = useToast();
   const bookId = activeBook?.id ?? null;
   const canEdit = Boolean(role && role !== "VIEWER");
   const canVoucher =
@@ -69,7 +80,8 @@ export default function InvoicesPage() {
   const [leafAccounts, setLeafAccounts] = useState<AccountItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<InvoiceSummaryItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [directionFilter, setDirectionFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -126,7 +138,7 @@ export default function InvoicesPage() {
     setDetailOpen(false);
     setVoucherDrawerId(null);
     setError(null);
-    setToast(null);
+    setDeleteTarget(null);
     setPeriodFilter("");
     if (activeBook) {
       setManualForm((prev) => ({
@@ -192,7 +204,6 @@ export default function InvoicesPage() {
     if (!bookId || !fileList || fileList.length === 0) return;
     setUploading(true);
     setError(null);
-    setToast(null);
     try {
       const fd = new FormData();
       fd.append("direction", uploadDirection);
@@ -202,7 +213,7 @@ export default function InvoicesPage() {
         fd,
       );
       setUploadReport(report);
-      setToast(`批量解析完成：成功 ${report.succeeded} 张，拦截/失败 ${report.failed} 张`);
+      toastApi.success(`批量解析完成：成功 ${report.succeeded} 张，拦截/失败 ${report.failed} 张`);
       await loadList();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "上传解析数电票失败");
@@ -239,7 +250,7 @@ export default function InvoicesPage() {
         },
       });
       setDetail(updated);
-      setToast("发票入账科目与备注已更新");
+      toastApi.success("发票入账科目与备注已更新");
       await loadList();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "更新发票失败");
@@ -263,18 +274,23 @@ export default function InvoicesPage() {
     }
   };
 
-  const handleDeleteInvoice = async (inv: InvoiceSummaryItem) => {
-    if (!bookId) return;
-    if (!window.confirm(`确认删除发票 ${inv.invoice_no}？`)) return;
+  const handleConfirmDeleteInvoice = async () => {
+    if (!bookId || !deleteTarget) return;
+    setDeleting(true);
     setError(null);
     try {
-      await apiRequest(`/books/${bookId}/invoices/${inv.id}`, { method: "DELETE" });
-      setDetailOpen(false);
-      setDetail(null);
-      setToast(`发票 ${inv.invoice_no} 已删除`);
+      await apiRequest(`/books/${bookId}/invoices/${deleteTarget.id}`, { method: "DELETE" });
+      if (detail?.id === deleteTarget.id) {
+        setDetailOpen(false);
+        setDetail(null);
+      }
+      toastApi.success(`发票 ${deleteTarget.invoice_no} 已删除`);
+      setDeleteTarget(null);
       await loadList();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "删除发票失败");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -300,7 +316,7 @@ export default function InvoicesPage() {
         },
       );
       setBatchReport(res);
-      setToast(`批量生凭证完成：成功 ${res.succeeded}，失败 ${res.failed}`);
+      toastApi.success(`批量生凭证完成：成功 ${res.succeeded}，失败 ${res.failed}`);
       await loadList();
       if (detail && targets.includes(detail.id)) {
         const refreshed = await apiRequest<InvoiceDetail>(`/books/${bookId}/invoices/${detail.id}`);
@@ -326,7 +342,7 @@ export default function InvoicesPage() {
         },
       });
       setManualOpen(false);
-      setToast(`手工发票 ${manualForm.invoice_no} 已登记`);
+      toastApi.success(`手工发票 ${manualForm.invoice_no} 已登记`);
       setManualForm((prev) => ({ ...prev, invoice_no: "", amount_excl_tax: "", tax_amount: "0.00" }));
       await loadList();
     } catch (err) {
@@ -340,64 +356,30 @@ export default function InvoicesPage() {
 
   return (
     <AppShell>
+      {!activeBook ? (
+        <NoBookEmptyState />
+      ) : (
       <div className="space-y-4">
-        {/* 页头 */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
-              <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
-              数电票解析中心
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              支持 XML / PDF / OFD 批量解析、SHA-256 与发票号双重防重、抬头税号核验与一键批量生凭证
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {adapters && (
-              <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600 lg:flex">
-                <Sparkles className="h-3.5 w-3.5 text-teal-600" />
-                <span>推荐引擎：{adapters.ai_recommender.name}</span>
-                <span className="text-slate-300">|</span>
-                <span>
-                  OCR：{adapters.ocr.configured ? adapters.ocr.name : "未接入（支持电子原件）"}
-                </span>
-              </div>
-            )}
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setManualOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                手工录票
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void loadList()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              刷新
-            </button>
-          </div>
-        </div>
+        <PageHeader
+          title="数电票"
+          actions={
+            <>
+              {canEdit && (
+                <Button variant="outline" onClick={() => setManualOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" />
+                  手工录票
+                </Button>
+              )}
+              <Button variant="outline" onClick={() => void loadList()}>
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                刷新
+              </Button>
+            </>
+          }
+        />
 
         {/* 提示与报错 */}
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
-            {error}
-          </div>
-        )}
-        {toast && (
-          <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-            <span>{toast}</span>
-            <button type="button" onClick={() => setToast(null)} className="text-emerald-600">
-              关闭
-            </button>
-          </div>
-        )}
+        {error && <Alert tone="danger">{error}</Alert>}
 
         {/* 上传解析区域 */}
         {canEdit && (
@@ -407,34 +389,28 @@ export default function InvoicesPage() {
               e.preventDefault();
               void handleUploadFiles(e.dataTransfer.files);
             }}
-            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 px-5 py-4"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed border-[#c5ddd1] bg-[#f5fbf8] px-5 py-4"
           >
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#e6f4ed] text-[#168a5a]">
                 <Upload className="h-5 w-5" />
               </div>
-              <div>
-                <div className="text-xs font-semibold text-slate-900">
-                  拖拽或点击批量上传数电票原件（.xml / .ofd / .pdf，单次最多 50 张）
-                </div>
-                <div className="mt-0.5 text-[11px] text-slate-500">
-                  自动执行文件指纹与发票号双重防重、抬头/税号一致性核验、原件归档对象存储与智能科目推荐
-                </div>
+              <div className="text-xs font-medium text-[#1e2433]">
+                拖拽或点击上传 .xml / .ofd / .pdf（单次最多 50 张）
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <select
+              <NativeSelect
                 value={uploadDirection}
                 onChange={(e) =>
                   setUploadDirection(e.target.value as "AUTO" | "INPUT" | "OUTPUT")
                 }
                 aria-label="发票方向"
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700"
               >
                 <option value="AUTO">自动识别进/销项</option>
                 <option value="INPUT">强制按进项导入</option>
                 <option value="OUTPUT">强制按销项导入</option>
-              </select>
+              </NativeSelect>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -444,31 +420,30 @@ export default function InvoicesPage() {
                 onChange={(e) => void handleUploadFiles(e.target.files)}
                 className="hidden"
               />
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 disabled={uploading || !bookId}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
               >
                 <Upload className="h-3.5 w-3.5" />
                 {uploading ? "解析中…" : "选择文件并解析"}
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {/* 上传解析逐条报告 */}
         {uploadReport && (
-          <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
+          <div className="rounded-xl border border-[#e3e7f1] bg-white p-3 text-xs">
             <div className="mb-2 flex items-center justify-between">
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-[#1e2433]">
                 本次上传解析报告（共 {uploadReport.total} 个，成功 {uploadReport.succeeded}，失败{" "}
                 {uploadReport.failed}）
               </span>
               <button
                 type="button"
                 onClick={() => setUploadReport(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-[#8a92a6] hover:text-[#1e2433]"
               >
                 收起
               </button>
@@ -478,7 +453,7 @@ export default function InvoicesPage() {
                 <div
                   key={`${r.file_name}-${idx}`}
                   className={`flex items-center justify-between gap-3 rounded px-2.5 py-1.5 ${
-                    r.success ? "bg-emerald-50/60 text-emerald-800" : "bg-rose-50/70 text-rose-700"
+                    r.success ? "bg-[#f3f9f6] text-[#16794d]" : "bg-rose-50/70 text-rose-700"
                   }`}
                 >
                   <span className="flex items-center gap-1.5 font-medium">
@@ -499,16 +474,16 @@ export default function InvoicesPage() {
 
         {/* 批量生凭证逐条报告 */}
         {batchReport && (
-          <div className="rounded-xl border border-teal-200 bg-white p-3 text-xs">
+          <div className="rounded-xl border border-[#d5dced] bg-white p-3 text-xs">
             <div className="mb-2 flex items-center justify-between">
-              <span className="font-semibold text-teal-900">
+              <span className="font-semibold text-[#3c436b]">
                 批量生凭证报告（{batchReport.action}）：共 {batchReport.total} 张，成功{" "}
                 {batchReport.succeeded}，失败 {batchReport.failed}
               </span>
               <button
                 type="button"
                 onClick={() => setBatchReport(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-[#8a92a6] hover:text-[#1e2433]"
               >
                 收起
               </button>
@@ -518,7 +493,7 @@ export default function InvoicesPage() {
                 <div
                   key={r.item_id}
                   className={`flex items-center justify-between gap-2 rounded px-2.5 py-1 ${
-                    r.success ? "bg-emerald-50/60 text-emerald-800" : "bg-rose-50 text-rose-700"
+                    r.success ? "bg-[#f3f9f6] text-[#16794d]" : "bg-rose-50 text-rose-700"
                   }`}
                 >
                   <span>{r.success ? `✓ 已生成凭证 ${r.label}` : `✗ 失败（${r.error_code}）`}</span>
@@ -529,95 +504,96 @@ export default function InvoicesPage() {
           </div>
         )}
 
-        {/* 筛选条与统计 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <select
-              value={directionFilter}
-              onChange={(e) => setDirectionFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
-            >
-              <option value="">全部方向</option>
-              <option value="INPUT">进项发票</option>
-              <option value="OUTPUT">销项发票</option>
-            </select>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
-            >
-              <option value="">全部状态</option>
-              <option value="PENDING">待生凭证</option>
-              <option value="VOUCHERED">已生凭证</option>
-              <option value="VOIDED">已作废</option>
-            </select>
-            <select
-              value={titleFilter}
-              onChange={(e) => setTitleFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
-            >
-              <option value="">全部抬头核验</option>
-              <option value="PASS">抬头一致</option>
-              <option value="WARN">待复核</option>
-              <option value="MISMATCH">抬头不符</option>
-            </select>
-            <input
-              type="month"
-              value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
-            />
-            <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="搜发票号/购销方/税号"
-                className="w-48 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 focus:border-teal-500 focus:bg-white focus:outline-none"
-              />
-            </div>
-          </div>
+        {/* 单行极简筛选条 */}
+        <FilterBar
+          right={
+            canVoucher && selectedIds.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-[#525b73]">已选 {selectedIds.length} 张</span>
+                <NativeSelect
+                  value={settlementMode}
+                  onChange={(e) => setSettlementMode(e.target.value as "ACCRUAL" | "BANK")}
+                >
+                  <option value="ACCRUAL">挂往来（应收/应付）</option>
+                  <option value="BANK">银存现结（1002）</option>
+                </NativeSelect>
+                {canAutoPost && (
+                  <label className="inline-flex items-center gap-1 text-[#525b73]">
+                    <input
+                      type="checkbox"
+                      checked={autoPost}
+                      onChange={(e) => setAutoPost(e.target.checked)}
+                    />
+                    自动过账
+                  </label>
+                )}
+                <Button
+                  variant="primary"
+                  disabled={generating}
+                  onClick={() => void handleBatchGenerate()}
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  {generating ? "生成中…" : "一键批量生凭证"}
+                </Button>
+              </div>
+            ) : undefined
+          }
+        >
+          <NativeSelect
+            value={directionFilter}
+            onChange={(e) => setDirectionFilter(e.target.value)}
+          >
+            <option value="">全部方向</option>
+            <option value="INPUT">进项发票</option>
+            <option value="OUTPUT">销项发票</option>
+          </NativeSelect>
+          <NativeSelect
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">全部状态</option>
+            <option value="PENDING">待生凭证</option>
+            <option value="VOUCHERED">已生凭证</option>
+            <option value="VOIDED">已作废</option>
+          </NativeSelect>
+          <NativeSelect
+            value={titleFilter}
+            onChange={(e) => setTitleFilter(e.target.value)}
+          >
+            <option value="">全部抬头核验</option>
+            <option value="PASS">抬头一致</option>
+            <option value="WARN">待复核</option>
+            <option value="MISMATCH">抬头不符</option>
+          </NativeSelect>
+          <PeriodInput
+            value={periodFilter}
+            onChange={setPeriodFilter}
+            allowClear
+            showSteppers={false}
+            label=""
+            placeholder="全部期间"
+            ariaLabel="筛选发票期间"
+          />
+          <SearchInput
+            value={keyword}
+            onChange={setKeyword}
+            placeholder="搜发票号/购销方/税号"
+          />
+        </FilterBar>
 
-          {canVoucher && selectedIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-500">已选 {selectedIds.length} 张</span>
-              <select
-                value={settlementMode}
-                onChange={(e) => setSettlementMode(e.target.value as "ACCRUAL" | "BANK")}
-                className="rounded border border-slate-200 px-2 py-1"
-              >
-                <option value="ACCRUAL">挂往来（应收/应付）</option>
-                <option value="BANK">银存现结（1002）</option>
-              </select>
-              {canAutoPost && (
-                <label className="inline-flex items-center gap-1 text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={autoPost}
-                    onChange={(e) => setAutoPost(e.target.checked)}
-                  />
-                  自动过账
-                </label>
-              )}
-              <button
-                type="button"
-                disabled={generating}
-                onClick={() => void handleBatchGenerate()}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                {generating ? "生成中…" : "一键批量生凭证"}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* 高密度台账表 */}
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
+        {/* 极简无框台账表 */}
+        {loading && !data ? (
+          <TableSkeleton rows={6} cols={9} />
+        ) : (data?.items ?? []).length === 0 ? (
+          <EmptyState
+            icon={<FileSpreadsheet className="h-6 w-6 text-[#8a92a6]" />}
+            title="暂无发票记录"
+          />
+        ) : (
+          <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+            <table className="fin-table">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                <tr className="text-[#525b73]">
                   <th className="w-9 px-3 py-2.5 text-center">
                     <input
                       type="checkbox"
@@ -639,23 +615,11 @@ export default function InvoicesPage() {
                   <th className="px-3 py-2.5 text-left font-medium">抬头核验</th>
                   <th className="px-3 py-2.5 text-left font-medium">推荐科目</th>
                   <th className="px-3 py-2.5 text-left font-medium">状态 / 凭证号</th>
+                  <th className="w-10 px-2 py-2.5 text-right font-medium" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading && !data ? (
-                  <tr>
-                    <td colSpan={10} className="py-12 text-center text-slate-400">
-                      正在加载数电票台账…
-                    </td>
-                  </tr>
-                ) : (data?.items ?? []).length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="py-12 text-center text-slate-400">
-                      暂无发票记录，请上传 XML / PDF / OFD 原件或手工登记
-                    </td>
-                  </tr>
-                ) : (
-                  (data?.items ?? []).map((inv) => {
+              <tbody>
+                {(data?.items ?? []).map((inv) => {
                     const tBadge = TITLE_BADGES[inv.title_check_status] ?? {
                       label: inv.title_check_status,
                       cls: "bg-slate-100 text-slate-600",
@@ -756,21 +720,44 @@ export default function InvoicesPage() {
                               <button
                                 type="button"
                                 onClick={() => setVoucherDrawerId(inv.voucher_id)}
-                                className="num font-mono text-[11px] font-medium text-teal-700 underline decoration-teal-300 hover:text-teal-900"
+                                className="num font-mono text-[11px] font-medium text-[#3c436b] underline decoration-[#c3cbe0] hover:text-[#1e2433]"
                               >
                                 {inv.voucher_no_display}
                               </button>
                             )}
                           </div>
                         </td>
+                        <td className="px-2 py-2.5 text-right">
+                          <RowActionMenu
+                            items={[
+                              {
+                                label: "查看详情",
+                                icon: <Eye className="h-3.5 w-3.5 text-[#8a92a6]" />,
+                                onSelect: () => void handleOpenDetail(inv),
+                              },
+                              {
+                                label: "下载原件",
+                                icon: <Download className="h-3.5 w-3.5 text-[#8a92a6]" />,
+                                hidden: !inv.file_name,
+                                onSelect: () => void handleDownloadOriginal(inv),
+                              },
+                              {
+                                label: "删除",
+                                icon: <Trash2 className="h-3.5 w-3.5" />,
+                                danger: true,
+                                hidden: !canVoucher || inv.status === "VOUCHERED",
+                                onSelect: () => setDeleteTarget(inv),
+                              },
+                            ]}
+                          />
+                        </td>
                       </tr>
                     );
-                  })
-                )}
+                  })}
               </tbody>
               {data && data.total > 0 && (
                 <tfoot>
-                  <tr className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-800">
+                  <tr className="border-t border-[#dfe4ee] bg-[#f8f9fc] font-semibold text-[#1e2433]">
                     <td colSpan={4} className="px-3 py-2.5">
                       合计（共 <span className="num">{data.total}</span> 张 · 待记账{" "}
                       <span className="num">{data.pending_count}</span> · 已生凭证{" "}
@@ -786,14 +773,15 @@ export default function InvoicesPage() {
                     <td className="num px-3 py-2.5 text-right font-mono">
                       {formatMoneyStr(data.sum_total_amount)}
                     </td>
-                    <td colSpan={3} />
+                    <td colSpan={4} />
                   </tr>
                 </tfoot>
               )}
             </table>
           </div>
-        </div>
+        )}
       </div>
+      )}
 
       {/* 右侧发票详情抽屉 */}
       <Drawer
@@ -821,14 +809,14 @@ export default function InvoicesPage() {
                   </button>
                 )}
                 {canVoucher && detail.status !== "VOUCHERED" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteInvoice(detail)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700 hover:bg-rose-100"
+                  <Button
+                    variant="outline"
+                    onClick={() => setDeleteTarget(detail)}
+                    className="border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     删除
-                  </button>
+                  </Button>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -836,7 +824,7 @@ export default function InvoicesPage() {
                   <button
                     type="button"
                     onClick={() => setVoucherDrawerId(detail.voucher_id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#d5dced] bg-[#eef0f7] px-3 py-1.5 text-xs font-medium text-[#3c436b] hover:bg-[#e3e7f1]"
                   >
                     查看凭证 {detail.voucher_no_display}
                   </button>
@@ -855,7 +843,7 @@ export default function InvoicesPage() {
                       type="button"
                       disabled={generating}
                       onClick={() => void handleBatchGenerate([detail.id])}
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#12744b]"
                     >
                       <Wand2 className="h-3.5 w-3.5" />
                       生成凭证
@@ -874,7 +862,7 @@ export default function InvoicesPage() {
             <div
               className={`rounded-lg border px-3 py-2 ${
                 detail.title_check_status === "PASS"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  ? "border-[#cce6d8] bg-[#f3f9f6] text-[#16794d]"
                   : detail.title_check_status === "WARN"
                     ? "border-amber-200 bg-amber-50 text-amber-800"
                     : "border-rose-200 bg-rose-50 text-rose-700"
@@ -907,19 +895,19 @@ export default function InvoicesPage() {
               <div>
                 <div className="text-[11px] text-slate-400">不含税金额</div>
                 <div className="num font-mono text-sm font-semibold">
-                  ¥{formatMoneyStr(detail.amount_excl_tax)}
+                  {formatRmb(detail.amount_excl_tax)}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] text-slate-400">税额</div>
                 <div className="num font-mono text-sm font-semibold">
-                  ¥{formatMoneyStr(detail.tax_amount)}
+                  {formatRmb(detail.tax_amount)}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] text-slate-400">价税合计</div>
-                <div className="num font-mono text-sm font-semibold text-emerald-700">
-                  ¥{formatMoneyStr(detail.total_amount)}
+                <div className="num font-mono text-sm font-semibold text-[#16794d]">
+                  {formatRmb(detail.total_amount)}
                 </div>
               </div>
             </div>
@@ -951,7 +939,7 @@ export default function InvoicesPage() {
               </div>
             )}
 
-            <div className="overflow-hidden rounded-lg border border-slate-200">
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1014,7 +1002,7 @@ export default function InvoicesPage() {
             <button
               type="button"
               onClick={() => void handleManualSubmit()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#12744b]"
             >
               确认登记
             </button>
@@ -1075,15 +1063,14 @@ export default function InvoicesPage() {
                 className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-slate-600">开票日期</span>
-              <input
-                type="date"
+            <div className="space-y-1">
+              <span className="block text-slate-600">开票日期</span>
+              <DatePicker
                 value={manualForm.issue_date}
-                onChange={(e) => setManualForm((p) => ({ ...p, issue_date: e.target.value }))}
-                className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5"
+                onChange={(next) => setManualForm((p) => ({ ...p, issue_date: next }))}
+                ariaLabel="开票日期"
               />
-            </label>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1">
@@ -1165,6 +1152,17 @@ export default function InvoicesPage() {
         open={Boolean(voucherDrawerId)}
         voucherId={voucherDrawerId}
         onClose={() => setVoucherDrawerId(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onCancel={() => setDeleteTarget(null)}
+        title="删除发票"
+        description={deleteTarget ? `确认删除发票 ${deleteTarget.invoice_no}？` : ""}
+        confirmLabel="确认删除"
+        tone="danger"
+        busy={deleting}
+        onConfirm={() => void handleConfirmDeleteInvoice()}
       />
     </AppShell>
   );

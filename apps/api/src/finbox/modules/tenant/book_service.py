@@ -1,11 +1,12 @@
 """租户成员 RBAC、企业账套一键初始化、会计科目与辅助核算服务。"""
 
+import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finbox.core.audit import record_audit
@@ -27,14 +28,35 @@ from finbox.core.license import (
 from finbox.core.responses import (
     AppException,
     ConflictAppError,
+    ForbiddenAppError,
     NotFoundAppError,
     ValidationAppError,
 )
 from finbox.core.scope import bypass_scope
-from finbox.core.security import hash_password
+from finbox.core.security import hash_password, verify_password
+from finbox.core.storage import delete_object
+from finbox.models.asset import DepreciationRecord, FixedAsset, FixedAssetChange
+from finbox.models.auth import IdempotencyRecord
+from finbox.models.banking import BankAccount, BankClassificationRule, BankTransaction
 from finbox.models.book import AuxiliaryItem, Book, FiscalPeriod
-from finbox.models.ledger import Account, PeriodAccountBalance, VoucherLine
-from finbox.models.tax import TaxPolicyVersion
+from finbox.models.invoice import Invoice, InvoiceItem
+from finbox.models.ledger import (
+    Account,
+    PeriodAccountBalance,
+    TransactionLock,
+    Voucher,
+    VoucherAttachment,
+    VoucherLine,
+)
+from finbox.models.payroll import Employee, PayrollItem, PayrollRun
+from finbox.models.tax import (
+    BookTaxProfile,
+    CitAdjustment,
+    StampDutyEntry,
+    TaxFiling,
+    TaxHealthScan,
+    TaxPolicyVersion,
+)
 from finbox.models.tenant import (
     MemberRole,
     SystemLicense,
@@ -510,6 +532,7 @@ async def update_tenant_member(
     *,
     tenant: Tenant,
     actor_user_id: uuid.UUID,
+    actor_role: str = MemberRole.OWNER.value,
     member_id: uuid.UUID,
     payload: UpdateMemberRequest,
     ip_address: str | None = None,
@@ -530,6 +553,14 @@ async def update_tenant_member(
 
     new_role = payload.role if payload.role is not None else member.role
     new_active = payload.is_active if payload.is_active is not None else member.is_active
+
+    if actor_role != MemberRole.OWNER.value and (
+        member.role == MemberRole.OWNER.value or new_role == MemberRole.OWNER.value
+    ):
+        raise ForbiddenAppError(
+            "仅拥有者（OWNER）可调整拥有者角色或授予拥有者权限",
+            error_code="ROLE_FORBIDDEN",
+        )
 
     # 保护机制：禁止降级或停用最后一个活跃的 OWNER
     removing_owner = member.role == MemberRole.OWNER.value and member.is_active and (
@@ -582,6 +613,72 @@ async def update_tenant_member(
         last_login_at=user.last_login_at,
         created_at=member.created_at,
     )
+
+
+async def remove_tenant_member(
+    db: AsyncSession,
+    *,
+    tenant: Tenant,
+    actor_user_id: uuid.UUID,
+    actor_role: str,
+    member_id: uuid.UUID,
+    ip_address: str | None = None,
+) -> dict[str, object]:
+    row = (
+        await db.execute(
+            select(TenantMember, User)
+            .join(User, TenantMember.user_id == User.id)
+            .where(
+                TenantMember.id == member_id,
+                TenantMember.tenant_id == tenant.id,
+            )
+        )
+    ).first()
+    if row is None:
+        raise NotFoundAppError("租户成员不存在", error_code="MEMBER_NOT_FOUND")
+    member, user = row
+
+    if member.role == MemberRole.OWNER.value and actor_role != MemberRole.OWNER.value:
+        raise ForbiddenAppError(
+            "仅拥有者（OWNER）可移除其他拥有者",
+            error_code="ROLE_FORBIDDEN",
+        )
+
+    if member.role == MemberRole.OWNER.value and member.is_active:
+        owner_count = int(
+            (
+                await db.execute(
+                    select(func.count(TenantMember.id)).where(
+                        TenantMember.tenant_id == tenant.id,
+                        TenantMember.role == MemberRole.OWNER.value,
+                        TenantMember.is_active.is_(True),
+                    )
+                )
+            ).scalar_one()
+        )
+        if owner_count <= 1:
+            raise ConflictAppError(
+                "至少需保留一位活跃的租户拥有者（OWNER）",
+                error_code="LAST_OWNER_REQUIRED",
+            )
+
+    before = {"email": user.email, "full_name": user.full_name, "role": member.role}
+    await db.delete(member)
+    await db.flush()
+
+    await record_audit(
+        db,
+        tenant_id=tenant.id,
+        book_id=None,
+        actor_user_id=actor_user_id,
+        action="MEMBER_REMOVED",
+        entity_type="TENANT_MEMBER",
+        entity_id=member_id,
+        before_data=before,
+        ip_address=ip_address,
+    )
+    await db.commit()
+    return {"removed": True, "member_id": str(member_id)}
 
 
 async def _ensure_default_tax_policies(db: AsyncSession) -> int:
@@ -733,6 +830,7 @@ async def create_book_with_seeds(
 async def update_book(
     db: AsyncSession,
     *,
+    tenant: Tenant | None = None,
     book: Book,
     actor_user_id: uuid.UUID,
     payload: UpdateBookRequest,
@@ -744,6 +842,15 @@ async def update_book(
         "vat_filing_frequency": book.vat_filing_frequency,
         "status": book.status,
     }
+    if payload.status == "ACTIVE" and book.status == "ARCHIVED":
+        owner_tenant = tenant
+        if owner_tenant is None:
+            with bypass_scope():
+                owner_tenant = (
+                    await db.execute(select(Tenant).where(Tenant.id == book.tenant_id))
+                ).scalar_one()
+        await enforce_book_quota(db, owner_tenant)
+
     if payload.name is not None:
         book.name = payload.name.strip()
     if payload.region_code is not None:
@@ -771,8 +878,151 @@ async def update_book(
         },
         ip_address=ip_address,
     )
+    await db.refresh(book)
+    resp = _to_book_response(book)
     await db.commit()
-    return _to_book_response(book)
+    return resp
+
+
+async def purge_book_records(db: AsyncSession, book_id: uuid.UUID) -> list[str]:
+    """按外键依赖逆序彻底删除指定账套及其全部子表记录（不提交事务）。
+
+    返回待尽力清理的 S3 对象键列表。
+    """
+    s3_keys: set[str] = set()
+    with bypass_scope():
+        att_keys = (
+            await db.execute(
+                select(VoucherAttachment.storage_key).where(
+                    VoucherAttachment.book_id == book_id,
+                    VoucherAttachment.storage_key.is_not(None),
+                )
+            )
+        ).scalars().all()
+        inv_keys = (
+            await db.execute(
+                select(Invoice.storage_key).where(
+                    Invoice.book_id == book_id,
+                    Invoice.storage_key.is_not(None),
+                )
+            )
+        ).scalars().all()
+        bank_keys = (
+            await db.execute(
+                select(BankTransaction.source_storage_key).where(
+                    BankTransaction.book_id == book_id,
+                    BankTransaction.source_storage_key.is_not(None),
+                )
+            )
+        ).scalars().all()
+        for k in (*att_keys, *inv_keys, *bank_keys):
+            if k:
+                s3_keys.add(k)
+
+        # 1. 税务中心
+        await db.execute(delete(TaxHealthScan).where(TaxHealthScan.book_id == book_id))
+        await db.execute(delete(StampDutyEntry).where(StampDutyEntry.book_id == book_id))
+        await db.execute(delete(CitAdjustment).where(CitAdjustment.book_id == book_id))
+        await db.execute(delete(TaxFiling).where(TaxFiling.book_id == book_id))
+        await db.execute(delete(BookTaxProfile).where(BookTaxProfile.book_id == book_id))
+
+        # 2. 薪酬个税
+        await db.execute(delete(PayrollItem).where(PayrollItem.book_id == book_id))
+        await db.execute(delete(PayrollRun).where(PayrollRun.book_id == book_id))
+        await db.execute(delete(Employee).where(Employee.book_id == book_id))
+
+        # 3. 固定资产
+        await db.execute(delete(DepreciationRecord).where(DepreciationRecord.book_id == book_id))
+        await db.execute(delete(FixedAssetChange).where(FixedAssetChange.book_id == book_id))
+        await db.execute(delete(FixedAsset).where(FixedAsset.book_id == book_id))
+
+        # 4. 银行流水（先断开自引用配对）
+        await db.execute(
+            update(BankTransaction)
+            .where(BankTransaction.book_id == book_id)
+            .values(transfer_pair_id=None)
+        )
+        await db.execute(delete(BankTransaction).where(BankTransaction.book_id == book_id))
+        await db.execute(
+            delete(BankClassificationRule).where(BankClassificationRule.book_id == book_id)
+        )
+        await db.execute(delete(BankAccount).where(BankAccount.book_id == book_id))
+
+        # 5. 数电票
+        await db.execute(delete(InvoiceItem).where(InvoiceItem.book_id == book_id))
+        await db.execute(delete(Invoice).where(Invoice.book_id == book_id))
+
+        # 6. 总账凭证与科目（先断开红冲与科目自引用）
+        await db.execute(delete(VoucherAttachment).where(VoucherAttachment.book_id == book_id))
+        await db.execute(delete(VoucherLine).where(VoucherLine.book_id == book_id))
+        await db.execute(
+            update(Voucher).where(Voucher.book_id == book_id).values(reversal_of_id=None)
+        )
+        await db.execute(delete(Voucher).where(Voucher.book_id == book_id))
+        await db.execute(
+            delete(PeriodAccountBalance).where(PeriodAccountBalance.book_id == book_id)
+        )
+        await db.execute(delete(TransactionLock).where(TransactionLock.book_id == book_id))
+        await db.execute(update(Account).where(Account.book_id == book_id).values(parent_id=None))
+        await db.execute(delete(Account).where(Account.book_id == book_id))
+
+        # 7. 账套基础元数据与幂等键
+        await db.execute(delete(AuxiliaryItem).where(AuxiliaryItem.book_id == book_id))
+        await db.execute(delete(FiscalPeriod).where(FiscalPeriod.book_id == book_id))
+        await db.execute(
+            delete(IdempotencyRecord).where(IdempotencyRecord.scope_key == f"book:{book_id}")
+        )
+
+        # 8. 删除账套本体（AuditLog.book_id 通过 ON DELETE SET NULL 保留留痕）
+        await db.execute(delete(Book).where(Book.id == book_id))
+
+    return sorted(s3_keys)
+
+
+async def delete_book_permanently(
+    db: AsyncSession,
+    *,
+    tenant: Tenant,
+    book: Book,
+    actor_user: User,
+    confirm_name: str,
+    password: str,
+    ip_address: str | None = None,
+) -> dict[str, object]:
+    if confirm_name.strip() != book.name:
+        raise ValidationAppError(
+            "输入的企业账套名称不匹配，已取消删除",
+            error_code="CONFIRM_NAME_MISMATCH",
+        )
+    if not verify_password(password, actor_user.password_hash):
+        raise AppException("当前登录密码不正确", error_code="INVALID_PASSWORD", status_code=401)
+
+    book_id = book.id
+    book_name = book.name
+    await record_audit(
+        db,
+        tenant_id=tenant.id,
+        book_id=None,
+        actor_user_id=actor_user.id,
+        action="BOOK_DELETED",
+        entity_type="BOOK",
+        entity_id=book_id,
+        before_data={
+            "name": book.name,
+            "credit_code": book.credit_code,
+            "current_period": book.current_period,
+            "accounting_standard": book.accounting_standard,
+        },
+        ip_address=ip_address,
+    )
+    s3_keys = await purge_book_records(db, book_id)
+    await db.commit()
+
+    for key in s3_keys:
+        with contextlib.suppress(Exception):
+            await delete_object(key)
+
+    return {"deleted": True, "book_id": str(book_id), "book_name": book_name}
 
 
 async def create_sub_account(

@@ -5,13 +5,25 @@ import {
   ArrowRightLeft,
   Calculator,
   Eye,
+  Layers,
   Plus,
   RefreshCw,
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { useToast } from "@/components/ToastProvider";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
+import { EmptyState, NoBookEmptyState, PageHeader, StatStrip, TableSkeleton } from "@/components/UiPrimitives";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FilterBar, SearchInput } from "@/components/ui/filter-bar";
+import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { PeriodInput } from "@/components/ui/period-input";
+import { RowActionMenu } from "@/components/ui/row-action-menu";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { NativeSelect } from "@/components/ui/select";
 import {
   ApiError,
   apiRequest,
@@ -25,7 +37,7 @@ import {
   type FixedAssetSummaryItem,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatMoneyStr } from "@/lib/money";
+import { formatMoneyStr, formatRmb } from "@/lib/money";
 
 const CATEGORY_LABELS: Record<string, string> = {
   BUILDING: "房屋建筑物",
@@ -53,7 +65,7 @@ const METHOD_LABELS: Record<string, string> = {
 };
 
 const STATUS_BADGES: Record<string, { label: string; cls: string }> = {
-  ACTIVE: { label: "在用计提", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
+  ACTIVE: { label: "在用计提", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
   PAUSED: { label: "暂停折旧", cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20" },
   FULLY_DEPRECIATED: { label: "已提足", cls: "bg-sky-50 text-sky-700 ring-1 ring-sky-600/20" },
   DISPOSED: { label: "已处置", cls: "bg-slate-100 text-slate-500" },
@@ -81,6 +93,7 @@ function nextPeriodStr(period: string): string {
 
 export default function AssetsPage() {
   const { activeBook, role } = useAuth();
+  const toastApi = useToast();
   const bookId = activeBook?.id ?? null;
   const canEdit =
     role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT" || role === "ACCOUNTANT";
@@ -95,7 +108,6 @@ export default function AssetsPage() {
   const [keyword, setKeyword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const [depPeriod, setDepPeriod] = useState("");
   const [preview, setPreview] = useState<DepreciationPreviewResponse | null>(null);
@@ -161,7 +173,6 @@ export default function AssetsPage() {
     setDisposeAutoPost(false);
     setVoucherDrawerId(null);
     setError(null);
-    setToast(null);
     if (activeBook) {
       const defaultExp = activeBook.accounting_standard === "ENTERPRISE" ? "660205" : "560205";
       setDepPeriod(activeBook.current_period);
@@ -257,7 +268,7 @@ export default function AssetsPage() {
       });
       setCreateOpen(false);
       setCreateForm((p) => ({ ...p, name: "", original_value: "", specification: "", remark: "" }));
-      setToast(`固定资产卡片 ${created.asset_code} 已创建`);
+      toastApi.success(`固定资产卡片 ${created.asset_code} 已创建`);
       await loadAssets();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "新增固定资产卡片失败");
@@ -305,7 +316,7 @@ export default function AssetsPage() {
           reason: changeForm.reason,
         },
       });
-      setToast(`资产 ${changeAsset.asset_code} 变动已登记`);
+      toastApi.success(`资产 ${changeAsset.asset_code} 变动已登记`);
       setChangeAsset(null);
       await loadAssets();
     } catch (err) {
@@ -328,7 +339,7 @@ export default function AssetsPage() {
           },
         },
       );
-      setToast(
+      toastApi.success(
         `资产 ${res.asset_code} 已完成${disposeForm.disposal_type === "DISPOSAL" ? "处置" : "报废"}${res.disposal_voucher_no ? `，凭证 ${res.disposal_voucher_no}` : ""}`,
       );
       setDisposeAsset(null);
@@ -355,8 +366,8 @@ export default function AssetsPage() {
           },
         },
       );
-      setToast(
-        `${res.period} 折旧计提完成：${res.processed_count} 项，合计 ¥${formatMoneyStr(res.total_depreciation)}${res.voucher_no ? `，已生成凭证 ${res.voucher_no}` : ""}`,
+      toastApi.success(
+        `${res.period} 折旧计提完成：${res.processed_count} 项，合计 ${formatRmb(res.total_depreciation)}${res.voucher_no ? `，已生成凭证 ${res.voucher_no}` : ""}`,
       );
       await Promise.all([loadPreview(), loadAssets()]);
     } catch (err) {
@@ -370,112 +381,81 @@ export default function AssetsPage() {
 
   return (
     <AppShell>
+      {!activeBook ? (
+        <NoBookEmptyState />
+      ) : (
       <div className="space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">固定资产与自动折旧</h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              当月增加次月起提、当月减少当月照提，支持年限平均法与加速折旧、1606 清理与凭证溯源。
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                void loadAssets();
-                if (tab === "depreciation") void loadPreview();
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              刷新
-            </button>
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+        <PageHeader
+          title="固定资产"
+          actions={
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void loadAssets();
+                  if (tab === "depreciation") void loadPreview();
+                }}
               >
-                <Plus className="h-3.5 w-3.5" />
-                新增资产卡片
-              </button>
-            )}
-          </div>
-        </div>
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                刷新
+              </Button>
+              {canEdit && (
+                <Button variant="primary" onClick={() => setCreateOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" />
+                  新增资产卡片
+                </Button>
+              )}
+            </>
+          }
+        />
 
-        {error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
-            {error}
-          </div>
-        )}
-        {toast && (
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800">
-            {toast}
-          </div>
-        )}
+        {error && <Alert tone="danger">{error}</Alert>}
 
-        {/* 汇总 KPI */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-[11px] text-slate-500">在账资产原值合计</div>
-            <div className="num mt-1 font-mono text-lg font-semibold text-slate-900">
-              ¥{formatMoneyStr(ov?.total_original_value ?? "0.00")}
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-[11px] text-slate-500">累计折旧合计</div>
-            <div className="num mt-1 font-mono text-lg font-semibold text-amber-700">
-              ¥{formatMoneyStr(ov?.total_accumulated_depreciation ?? "0.00")}
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-[11px] text-slate-500">账面净值合计</div>
-            <div className="num mt-1 font-mono text-lg font-semibold text-emerald-700">
-              ¥{formatMoneyStr(ov?.total_net_value ?? "0.00")}
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-[11px] text-slate-500">资产状态分布</div>
-            <div className="num mt-1 text-xs font-medium text-slate-800">
-              在用 {ov?.active_count ?? 0} · 提足 {ov?.fully_depreciated_count ?? 0} · 已处置{" "}
-              {ov?.disposed_count ?? 0}
-            </div>
-          </div>
-        </div>
+        {/* 无框指标条 */}
+        <StatStrip
+          items={[
+            {
+              label: "在账资产原值合计",
+              value: formatRmb(ov?.total_original_value ?? "0.00"),
+            },
+            {
+              label: "累计折旧合计",
+              value: formatRmb(ov?.total_accumulated_depreciation ?? "0.00"),
+              tone: "warning",
+            },
+            {
+              label: "账面净值合计",
+              value: formatRmb(ov?.total_net_value ?? "0.00"),
+              tone: "success",
+            },
+            {
+              label: "资产状态分布",
+              value: (
+                <span className="text-sm font-normal text-[#1e2433]">
+                  在用 {ov?.active_count ?? 0} · 提足 {ov?.fully_depreciated_count ?? 0} · 已处置{" "}
+                  {ov?.disposed_count ?? 0}
+                </span>
+              ),
+            },
+          ]}
+        />
 
         {/* 标签切换 */}
-        <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 w-fit text-xs">
-          <button
-            type="button"
-            onClick={() => setTab("cards")}
-            className={`rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "cards"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            固定资产卡片
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("depreciation")}
-            className={`rounded-md px-3 py-1.5 font-medium transition ${
-              tab === "depreciation"
-                ? "bg-slate-900 text-white"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            月度折旧计提
-          </button>
-        </div>
+        <SegmentedControl
+          value={tab}
+          options={[
+            { value: "cards", label: "固定资产卡片" },
+            { value: "depreciation", label: "月度折旧计提" },
+          ]}
+          onChange={setTab}
+        />
 
         {tab === "cards" && (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-3 text-xs">
-              <select
+          <div className="space-y-3">
+            <FilterBar>
+              <NativeSelect
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded border border-slate-200 px-2 py-1"
               >
                 <option value="">全部状态</option>
                 {Object.entries(STATUS_BADGES).map(([k, v]) => (
@@ -483,11 +463,10 @@ export default function AssetsPage() {
                     {v.label}
                   </option>
                 ))}
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded border border-slate-200 px-2 py-1"
               >
                 <option value="">全部类别</option>
                 {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
@@ -495,100 +474,104 @@ export default function AssetsPage() {
                     {v}
                   </option>
                 ))}
-              </select>
-              <input
+              </NativeSelect>
+              <SearchInput
                 value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
+                onChange={setKeyword}
                 placeholder="搜索编号、名称或存放地点…"
-                className="w-56 rounded border border-slate-200 px-2.5 py-1"
+                className="w-56"
               />
-            </div>
+            </FilterBar>
 
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                    <th className="px-3 py-2 text-left font-medium">编码 / 名称</th>
-                    <th className="px-3 py-2 text-left font-medium">类别 / 部门</th>
-                    <th className="px-3 py-2 text-left font-medium">起提期 / 方法</th>
-                    <th className="px-3 py-2 text-right font-medium">原值</th>
-                    <th className="px-3 py-2 text-right font-medium">累计折旧</th>
-                    <th className="px-3 py-2 text-right font-medium">账面净值</th>
-                    <th className="px-3 py-2 text-center font-medium">进度</th>
-                    <th className="px-3 py-2 text-center font-medium">状态</th>
-                    <th className="px-3 py-2 text-right font-medium">操作</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading && (
-                    <tr>
-                      <td colSpan={9} className="py-10 text-center text-slate-400">
-                        加载中…
-                      </td>
+            {loading ? (
+              <TableSkeleton rows={5} cols={8} />
+            ) : (data?.items.length ?? 0) === 0 ? (
+              <EmptyState
+                icon={<Layers className="h-6 w-6 text-[#8a92a6]" />}
+                title="暂无固定资产卡片"
+                action={
+                  canEdit ? (
+                    <Button variant="primary" onClick={() => setCreateOpen(true)}>
+                      <Plus className="h-3.5 w-3.5" />
+                      新增资产卡片
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+                <table className="fin-table">
+                  <thead>
+                    <tr className="text-[#525b73]">
+                      <th className="px-3 py-2 text-left font-medium">编码 / 名称</th>
+                      <th className="px-3 py-2 text-left font-medium">类别 / 部门</th>
+                      <th className="px-3 py-2 text-left font-medium">起提期 / 方法</th>
+                      <th className="px-3 py-2 text-right font-medium">原值</th>
+                      <th className="px-3 py-2 text-right font-medium">累计折旧</th>
+                      <th className="px-3 py-2 text-right font-medium">账面净值</th>
+                      <th className="px-3 py-2 text-center font-medium">进度</th>
+                      <th className="px-3 py-2 text-center font-medium">状态</th>
+                      <th className="w-12 px-3 py-2 text-right font-medium" />
                     </tr>
-                  )}
-                  {!loading && (data?.items.length ?? 0) === 0 && (
-                    <tr>
-                      <td colSpan={9} className="py-10 text-center text-slate-400">
-                        暂无固定资产卡片，点击右上角「新增资产卡片」开始登记
-                      </td>
-                    </tr>
-                  )}
-                  {(data?.items ?? []).map((item) => {
-                    const badge = STATUS_BADGES[item.status] ?? { label: item.status, cls: "" };
-                    const closed = item.status === "DISPOSED" || item.status === "SCRAPPED";
-                    return (
-                      <tr key={item.id} className="hover:bg-slate-50/60">
-                        <td className="px-3 py-2.5">
-                          <div className="num font-mono text-[11px] text-slate-500">
-                            {item.asset_code}
-                          </div>
-                          <div className="font-medium text-slate-900">{item.name}</div>
-                        </td>
-                        <td className="px-3 py-2.5 text-slate-600">
-                          <div>{CATEGORY_LABELS[item.category] ?? item.category}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {item.department_name ?? "未指定部门"}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2.5 text-slate-600">
-                          <div className="num">{item.start_depreciation_period}</div>
-                          <div className="text-[11px] text-slate-400">
-                            {METHOD_LABELS[item.depreciation_method] ?? item.depreciation_method}
-                          </div>
-                        </td>
-                        <td className="num px-3 py-2.5 text-right font-mono">
-                          {formatMoneyStr(item.original_value)}
-                        </td>
-                        <td className="num px-3 py-2.5 text-right font-mono text-amber-700">
-                          {formatMoneyStr(item.accumulated_depreciation)}
-                        </td>
-                        <td className="num px-3 py-2.5 text-right font-mono font-medium text-emerald-700">
-                          {formatMoneyStr(item.net_value)}
-                        </td>
-                        <td className="num px-3 py-2.5 text-center text-slate-600">
-                          {item.depreciated_months}/{item.useful_life_months}月
-                        </td>
-                        <td className="px-3 py-2.5 text-center">
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${badge.cls}`}>
-                            {badge.label}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void openDetail(item.id)}
-                              className="rounded border border-slate-200 px-2 py-0.5 text-[11px] text-slate-700 hover:bg-slate-50"
-                            >
-                              <Eye className="mr-0.5 inline h-3 w-3" />
-                              详情
-                            </button>
-                            {canEdit && !closed && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
+                  </thead>
+                  <tbody>
+                    {(data?.items ?? []).map((item) => {
+                      const badge = STATUS_BADGES[item.status] ?? { label: item.status, cls: "" };
+                      const closed = item.status === "DISPOSED" || item.status === "SCRAPPED";
+                      return (
+                        <tr
+                          key={item.id}
+                          className="cursor-pointer"
+                          onClick={() => void openDetail(item.id)}
+                        >
+                          <td className="px-3 py-2.5">
+                            <div className="num font-mono text-[11px] text-[#8a92a6]">
+                              {item.asset_code}
+                            </div>
+                            <div className="font-medium text-[#1e2433]">{item.name}</div>
+                          </td>
+                          <td className="px-3 py-2.5 text-[#525b73]">
+                            <div>{CATEGORY_LABELS[item.category] ?? item.category}</div>
+                            <div className="text-[11px] text-[#8a92a6]">
+                              {item.department_name ?? "未指定部门"}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-[#525b73]">
+                            <div className="num">{item.start_depreciation_period}</div>
+                            <div className="text-[11px] text-[#8a92a6]">
+                              {METHOD_LABELS[item.depreciation_method] ?? item.depreciation_method}
+                            </div>
+                          </td>
+                          <td className="num px-3 py-2.5 text-right font-mono">
+                            {formatMoneyStr(item.original_value)}
+                          </td>
+                          <td className="num px-3 py-2.5 text-right font-mono text-amber-700">
+                            {formatMoneyStr(item.accumulated_depreciation)}
+                          </td>
+                          <td className="num px-3 py-2.5 text-right font-mono font-medium text-[#16794d]">
+                            {formatMoneyStr(item.net_value)}
+                          </td>
+                          <td className="num px-3 py-2.5 text-center text-[#525b73]">
+                            {item.depreciated_months}/{item.useful_life_months}月
+                          </td>
+                          <td className="px-3 py-2.5 text-center">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            <RowActionMenu
+                              items={[
+                                {
+                                  label: "查看详情",
+                                  icon: <Eye className="h-3.5 w-3.5 text-[#8a92a6]" />,
+                                  onSelect: () => void openDetail(item.id),
+                                },
+                                {
+                                  label: "变动",
+                                  icon: <ArrowRightLeft className="h-3.5 w-3.5 text-[#3c436b]" />,
+                                  hidden: !canEdit || closed,
+                                  onSelect: () => {
                                     setChangeForm((p) => ({
                                       ...p,
                                       new_original_value: item.original_value,
@@ -600,166 +583,154 @@ export default function AssetsPage() {
                                       reason: "",
                                     }));
                                     setChangeAsset(item);
-                                  }}
-                                  className="rounded border border-sky-200 px-2 py-0.5 text-[11px] text-sky-700 hover:bg-sky-50"
-                                >
-                                  <ArrowRightLeft className="mr-0.5 inline h-3 w-3" />
-                                  变动
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setDisposeAsset(item)}
-                                  className="rounded border border-rose-200 px-2 py-0.5 text-[11px] text-rose-700 hover:bg-rose-50"
-                                >
-                                  <Trash2 className="mr-0.5 inline h-3 w-3" />
-                                  处置
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                                  },
+                                },
+                                {
+                                  label: "处置",
+                                  icon: <Trash2 className="h-3.5 w-3.5" />,
+                                  danger: true,
+                                  hidden: !canEdit || closed,
+                                  onSelect: () => setDisposeAsset(item),
+                                },
+                              ]}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
         {tab === "depreciation" && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <label className="flex items-center gap-1.5 text-slate-600">
-                  计提期间
-                  <input
-                    value={depPeriod}
-                    onChange={(e) => setDepPeriod(e.target.value)}
-                    placeholder="YYYY-MM"
-                    className="num w-28 rounded border border-slate-200 px-2.5 py-1 font-mono"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void loadPreview()}
-                  className="rounded border border-slate-200 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50"
-                >
-                  预览计提明细
-                </button>
-                <span className="num text-slate-500">
-                  待计提 {preview?.eligible_count ?? 0} 项（¥
-                  {formatMoneyStr(preview?.planned_total ?? "0.00")}） · 已计提{" "}
-                  {preview?.already_depreciated_count ?? 0} 项（¥
-                  {formatMoneyStr(preview?.posted_total ?? "0.00")}）
-                </span>
-              </div>
-              {canEdit && (
-                <div className="flex items-center gap-3">
-                  {canAutoPost && (
-                    <label className="inline-flex items-center gap-1 text-slate-600">
-                      <input
-                        type="checkbox"
-                        checked={autoPost}
-                        onChange={(e) => setAutoPost(e.target.checked)}
-                      />
-                      自动过账
-                    </label>
-                  )}
-                  <button
-                    type="button"
-                    disabled={runningDep || (preview?.eligible_count ?? 0) === 0}
-                    onClick={() => void handleRunDepreciation()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-                  >
-                    <Calculator className="h-3.5 w-3.5" />
-                    {runningDep ? "计提中…" : "一键计提折旧并生凭证"}
-                  </button>
-                </div>
-              )}
-            </div>
+            <FilterBar
+              right={
+                canEdit ? (
+                  <div className="flex items-center gap-3">
+                    {canAutoPost && (
+                      <label className="inline-flex items-center gap-1 text-[#525b73]">
+                        <input
+                          type="checkbox"
+                          checked={autoPost}
+                          onChange={(e) => setAutoPost(e.target.checked)}
+                        />
+                        自动过账
+                      </label>
+                    )}
+                    <Button
+                      variant="primary"
+                      disabled={runningDep || (preview?.eligible_count ?? 0) === 0}
+                      onClick={() => void handleRunDepreciation()}
+                    >
+                      <Calculator className="h-3.5 w-3.5" />
+                      {runningDep ? "计提中…" : "一键计提折旧并生凭证"}
+                    </Button>
+                  </div>
+                ) : undefined
+              }
+            >
+              <PeriodInput
+                value={depPeriod}
+                onChange={setDepPeriod}
+                label="计提期间"
+                ariaLabel="计提期间"
+              />
+              <Button variant="outline" onClick={() => void loadPreview()}>
+                预览计提明细
+              </Button>
+              <span className="num text-[#525b73]">
+                待计提 {preview?.eligible_count ?? 0} 项（
+                {formatRmb(preview?.planned_total ?? "0.00")}） · 已计提{" "}
+                {preview?.already_depreciated_count ?? 0} 项（
+                {formatRmb(preview?.posted_total ?? "0.00")}）
+              </span>
+            </FilterBar>
 
-            <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                    <th className="px-3 py-2 text-left font-medium">资产</th>
-                    <th className="px-3 py-2 text-left font-medium">部门 / 费用科目</th>
-                    <th className="px-3 py-2 text-right font-medium">原值</th>
-                    <th className="px-3 py-2 text-right font-medium">期初累折</th>
-                    <th className="px-3 py-2 text-right font-medium">本期折旧额</th>
-                    <th className="px-3 py-2 text-right font-medium">期末净值</th>
-                    <th className="px-3 py-2 text-center font-medium">状态 / 凭证</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(preview?.items.length ?? 0) === 0 && (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-slate-400">
-                        当前期间 {depPeriod} 暂无应计提或已计提折旧的固定资产
-                      </td>
+            {(preview?.items.length ?? 0) === 0 ? (
+              <EmptyState
+                icon={<Calculator className="h-6 w-6 text-[#8a92a6]" />}
+                title={`期间 ${depPeriod} 暂无折旧记录`}
+              />
+            ) : (
+              <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+                <table className="fin-table">
+                  <thead>
+                    <tr className="text-[#525b73]">
+                      <th className="px-3 py-2 text-left font-medium">资产</th>
+                      <th className="px-3 py-2 text-left font-medium">部门 / 费用科目</th>
+                      <th className="px-3 py-2 text-right font-medium">原值</th>
+                      <th className="px-3 py-2 text-right font-medium">期初累折</th>
+                      <th className="px-3 py-2 text-right font-medium">本期折旧额</th>
+                      <th className="px-3 py-2 text-right font-medium">期末净值</th>
+                      <th className="px-3 py-2 text-center font-medium">状态 / 凭证</th>
                     </tr>
-                  )}
-                  {(preview?.items ?? []).map((row) => (
-                    <tr key={row.asset_id}>
-                      <td className="px-3 py-2">
-                        <span className="num mr-1.5 font-mono text-slate-500">
-                          {row.asset_code}
-                        </span>
-                        <span className="font-medium text-slate-900">{row.name}</span>
-                      </td>
-                      <td className="px-3 py-2 text-slate-600">
-                        {row.department_name ?? "未指定"} ·{" "}
-                        <span className="num font-mono">{row.expense_account_code}</span>
-                      </td>
-                      <td className="num px-3 py-2 text-right font-mono">
-                        {formatMoneyStr(row.original_value)}
-                      </td>
-                      <td className="num px-3 py-2 text-right font-mono">
-                        {formatMoneyStr(row.opening_accumulated_depreciation)}
-                      </td>
-                      <td className="num px-3 py-2 text-right font-mono font-semibold text-emerald-700">
-                        {formatMoneyStr(row.planned_depreciation)}
-                      </td>
-                      <td className="num px-3 py-2 text-right font-mono">
-                        {formatMoneyStr(row.ending_net_value)}
-                      </td>
-                      <td className="px-3 py-2 text-center">
-                        {row.already_depreciated ? (
-                          row.voucher_id && row.voucher_no ? (
-                            <button
-                              type="button"
-                              onClick={() => setVoucherDrawerId(row.voucher_id)}
-                              className="num font-mono text-emerald-700 underline hover:text-emerald-900"
-                            >
-                              {row.voucher_no}
-                            </button>
-                          ) : (
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] text-slate-600">
-                              已计提
-                            </span>
-                          )
-                        ) : (
-                          <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700">
-                            待计提
+                  </thead>
+                  <tbody>
+                    {(preview?.items ?? []).map((row) => (
+                      <tr key={row.asset_id}>
+                        <td className="px-3 py-2">
+                          <span className="num mr-1.5 font-mono text-[#8a92a6]">
+                            {row.asset_code}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                          <span className="font-medium text-[#1e2433]">{row.name}</span>
+                        </td>
+                        <td className="px-3 py-2 text-[#525b73]">
+                          {row.department_name ?? "未指定"} ·{" "}
+                          <span className="num font-mono">{row.expense_account_code}</span>
+                        </td>
+                        <td className="num px-3 py-2 text-right font-mono">
+                          {formatMoneyStr(row.original_value)}
+                        </td>
+                        <td className="num px-3 py-2 text-right font-mono">
+                          {formatMoneyStr(row.opening_accumulated_depreciation)}
+                        </td>
+                        <td className="num px-3 py-2 text-right font-mono font-semibold text-[#16794d]">
+                          {formatMoneyStr(row.planned_depreciation)}
+                        </td>
+                        <td className="num px-3 py-2 text-right font-mono">
+                          {formatMoneyStr(row.ending_net_value)}
+                        </td>
+                        <td className="px-3 py-2 text-center">
+                          {row.already_depreciated ? (
+                            row.voucher_id && row.voucher_no ? (
+                              <button
+                                type="button"
+                                onClick={() => setVoucherDrawerId(row.voucher_id)}
+                                className="num font-mono text-[#3c436b] underline decoration-[#c3cbe0] hover:text-[#1e2433]"
+                              >
+                                {row.voucher_no}
+                              </button>
+                            ) : (
+                              <span className="rounded bg-[#f3f5fa] px-2 py-0.5 text-[10px] text-[#525b73]">
+                                已计提
+                              </span>
+                            )
+                          ) : (
+                            <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] text-amber-700">
+                              待计提
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
       </div>
+      )}
 
       {/* 新增卡片抽屉 */}
       <Drawer
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="新增固定资产卡片"
-        subtitle="默认遵循当月增加次月起提规则，支持自定义起提期间"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -772,7 +743,7 @@ export default function AssetsPage() {
             <button
               type="button"
               onClick={() => void handleCreateAsset()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#12744b]"
             >
               确认登记
             </button>
@@ -828,33 +799,34 @@ export default function AssetsPage() {
                 className="num w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono"
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-slate-600">购置日期 *</span>
-              <input
-                type="date"
+            <div className="space-y-1">
+              <span className="block text-slate-600">购置日期 *</span>
+              <DatePicker
                 value={createForm.purchase_date}
-                onChange={(e) => {
-                  const d = e.target.value;
+                onChange={(d) =>
                   setCreateForm((p) => ({
                     ...p,
                     purchase_date: d,
                     start_depreciation_period: d ? nextPeriodStr(d.slice(0, 7)) : "",
-                  }));
-                }}
-                className="w-full rounded border border-slate-200 px-2.5 py-1.5"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-600">开始折旧期间</span>
-              <input
-                value={createForm.start_depreciation_period}
-                onChange={(e) =>
-                  setCreateForm((p) => ({ ...p, start_depreciation_period: e.target.value }))
+                  }))
                 }
-                placeholder="YYYY-MM"
-                className="num w-full rounded border border-slate-200 px-2.5 py-1.5 font-mono"
+                ariaLabel="购置日期"
               />
-            </label>
+            </div>
+            <div className="space-y-1">
+              <span className="block text-slate-600">开始折旧期间</span>
+              <PeriodInput
+                value={createForm.start_depreciation_period}
+                onChange={(next) =>
+                  setCreateForm((p) => ({ ...p, start_depreciation_period: next }))
+                }
+                showSteppers={false}
+                fullWidth
+                label=""
+                placeholder="YYYY-MM"
+                ariaLabel="开始折旧期间"
+              />
+            </div>
             <label className="space-y-1">
               <span className="text-slate-600">折旧方法</span>
               <select
@@ -941,19 +913,19 @@ export default function AssetsPage() {
               <div>
                 <div className="text-slate-500">原值</div>
                 <div className="num font-mono font-semibold">
-                  ¥{formatMoneyStr(detail.original_value)}
+                  {formatRmb(detail.original_value)}
                 </div>
               </div>
               <div>
                 <div className="text-slate-500">累计折旧</div>
                 <div className="num font-mono font-semibold text-amber-700">
-                  ¥{formatMoneyStr(detail.accumulated_depreciation)}
+                  {formatRmb(detail.accumulated_depreciation)}
                 </div>
               </div>
               <div>
                 <div className="text-slate-500">账面净值</div>
-                <div className="num font-mono font-semibold text-emerald-700">
-                  ¥{formatMoneyStr(detail.net_value)}
+                <div className="num font-mono font-semibold text-[#16794d]">
+                  {formatRmb(detail.net_value)}
                 </div>
               </div>
             </div>
@@ -969,15 +941,15 @@ export default function AssetsPage() {
                   detail.depreciation_records.map((rec) => (
                     <div key={rec.id} className="flex items-center justify-between px-3 py-2">
                       <div>
-                        <span className="num font-mono font-medium">{rec.period}</span> · 计提 ¥
-                        {formatMoneyStr(rec.depreciation_amount)} · 期末净值 ¥
-                        {formatMoneyStr(rec.ending_net_value)}
+                        <span className="num font-mono font-medium">{rec.period}</span> · 计提{" "}
+                        {formatRmb(rec.depreciation_amount)} · 期末净值{" "}
+                        {formatRmb(rec.ending_net_value)}
                       </div>
                       {rec.voucher_id && rec.voucher_no && (
                         <button
                           type="button"
                           onClick={() => setVoucherDrawerId(rec.voucher_id)}
-                          className="num font-mono text-emerald-700 underline"
+                          className="num font-mono text-[#3c436b] underline"
                         >
                           {rec.voucher_no}
                         </button>
@@ -1009,7 +981,7 @@ export default function AssetsPage() {
                         <button
                           type="button"
                           onClick={() => setVoucherDrawerId(ch.voucher_id)}
-                          className="num font-mono text-emerald-700 underline"
+                          className="num font-mono text-[#3c436b] underline"
                         >
                           {ch.voucher_no}
                         </button>
@@ -1040,7 +1012,7 @@ export default function AssetsPage() {
             <button
               type="button"
               onClick={() => void handleChangeSubmit()}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white"
+              className="rounded-lg bg-[#168a5a] px-4 py-1.5 text-xs font-medium text-white"
             >
               保存变动
             </button>
@@ -1065,15 +1037,14 @@ export default function AssetsPage() {
               <option value="STATUS_RESUME">恢复计提</option>
             </select>
           </label>
-          <label className="block space-y-1">
-            <span className="text-slate-600">变动日期</span>
-            <input
-              type="date"
+          <div className="space-y-1">
+            <span className="block text-slate-600">变动日期</span>
+            <DatePicker
               value={changeForm.change_date}
-              onChange={(e) => setChangeForm((p) => ({ ...p, change_date: e.target.value }))}
-              className="w-full rounded border border-slate-200 px-2.5 py-1.5"
+              onChange={(next) => setChangeForm((p) => ({ ...p, change_date: next }))}
+              ariaLabel="变动日期"
             />
-          </label>
+          </div>
           {changeForm.change_type === "ORIGINAL_VALUE" && (
             <label className="block space-y-1">
               <span className="text-slate-600">新原值</span>
@@ -1180,7 +1151,6 @@ export default function AssetsPage() {
         open={Boolean(disposeAsset)}
         onClose={() => setDisposeAsset(null)}
         title={disposeAsset ? `处置/报废：${disposeAsset.asset_code}` : "资产处置"}
-        subtitle="自动按双准则生成 1606 固定资产清理平衡凭证"
         footer={
           <div className="flex justify-end gap-2">
             <button
@@ -1218,17 +1188,14 @@ export default function AssetsPage() {
                 <option value="SCRAP">报废毁损（营业外收支）</option>
               </select>
             </label>
-            <label className="space-y-1">
-              <span className="text-slate-600">处置日期</span>
-              <input
-                type="date"
+            <div className="space-y-1">
+              <span className="block text-slate-600">处置日期</span>
+              <DatePicker
                 value={disposeForm.disposal_date}
-                onChange={(e) =>
-                  setDisposeForm((p) => ({ ...p, disposal_date: e.target.value }))
-                }
-                className="w-full rounded border border-slate-200 px-2.5 py-1.5"
+                onChange={(next) => setDisposeForm((p) => ({ ...p, disposal_date: next }))}
+                ariaLabel="处置日期"
               />
-            </label>
+            </div>
             <label className="space-y-1">
               <span className="text-slate-600">处置/残值收入</span>
               <input

@@ -34,7 +34,7 @@ test("Phase 6: 固定资产自动折旧与源单穿透、薪酬累计预扣个�
 
   // 2. 固定资产卡片与月度折旧生凭证穿透
   await page.goto("/assets");
-  await expect(page.getByRole("heading", { name: "固定资产与自动折旧" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "固定资产" })).toBeVisible();
   await page.getByRole("button", { name: "新增资产卡片" }).click();
   await page.getByPlaceholder("例如：MacBook Pro 研发电脑").fill("研发服务器");
   await page.getByPlaceholder("例如 18000.00").fill("18000.00");
@@ -54,7 +54,7 @@ test("Phase 6: 固定资产自动折旧与源单穿透、薪酬累计预扣个�
 
   // 3. 薪酬个税中心：建档、生成工资表、确认生双凭证、穿透与扣缴端导出
   await page.goto("/payroll");
-  await expect(page.getByRole("heading", { name: "薪酬社保与个税中心" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "薪酬个税" })).toBeVisible();
   await page.getByRole("button", { name: "新增员工" }).click();
   await page.getByPlaceholder("例如：李明").fill("李明");
   await page.getByPlaceholder("18 位身份证号").fill("310115199001011234");

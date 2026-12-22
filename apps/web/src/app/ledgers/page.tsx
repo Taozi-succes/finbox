@@ -8,11 +8,16 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   RefreshCw,
-  Search,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
+import { NoBookEmptyState, PageHeader } from "@/components/UiPrimitives";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { FilterBar, SearchInput } from "@/components/ui/filter-bar";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { NativeSelect } from "@/components/ui/select";
 import {
   ApiError,
   apiFetchBlob,
@@ -29,7 +34,7 @@ import {
   type TrialBalanceLedgerResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatMoneyStr } from "@/lib/money";
+import { formatMoneyStr, formatRmb } from "@/lib/money";
 
 type LedgerTab =
   | "trial-balance"
@@ -351,144 +356,112 @@ export default function LedgersPage() {
   return (
     <AppShell>
       {!activeBook ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
-          <div className="text-sm font-medium text-slate-700">尚未创建企业账套</div>
-          <Link
-            href="/setup"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700"
-          >
-            前往建账向导
-          </Link>
-        </div>
+        <NoBookEmptyState />
       ) : (
         <div className="space-y-4">
-          {/* 顶栏 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                {fromReport && (
-                  <Link
-                    href="/reports"
-                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-600 hover:bg-slate-50"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    返回财务报表
-                  </Link>
-                )}
-                <h1 className="text-xl font-semibold text-slate-900">六大账簿查询</h1>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                支持科目余额表 → 明细账 → 原始记账凭证逐级穿透，全量 Decimal 精度零误差汇总
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleExportExcel()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs hover:bg-emerald-700"
-              >
+          <PageHeader
+            title="账簿"
+            leading={
+              fromReport ? (
+                <Link
+                  href="/reports"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#dfe4ee] bg-white px-2.5 py-1 text-xs text-[#525b73] transition hover:bg-[#f6f7fb]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  返回财务报表
+                </Link>
+              ) : undefined
+            }
+            actions={
+              <Button variant="primary" onClick={() => void handleExportExcel()}>
                 <FileSpreadsheet className="h-3.5 w-3.5" />
                 导出 Excel
-              </button>
-            </div>
-          </div>
+              </Button>
+            }
+          />
 
           {error && (
-            <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <Alert tone="danger" icon={<AlertCircle className="h-4 w-4" />}>
+              {error}
+            </Alert>
           )}
 
-          {/* 账簿标签与期间控件 */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {TABS.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setTab(t.key)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    tab === t.key
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
+          <FilterBar
+            right={
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <NativeSelect
+                  value={periodFrom}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setPeriodFrom(v);
+                    if (periodTo && v > periodTo) setPeriodTo(v);
+                  }}
+                  aria-label="起始期间"
+                  className="num"
                 >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <select
-                value={periodFrom}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setPeriodFrom(v);
-                  if (periodTo && v > periodTo) setPeriodTo(v);
-                }}
-                aria-label="起始期间"
-                className="num rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5"
-              >
-                {periods.length === 0 && periodFrom && (
-                  <option value={periodFrom}>{periodFrom}</option>
+                  {periods.length === 0 && periodFrom && (
+                    <option value={periodFrom}>{periodFrom}</option>
+                  )}
+                  {periods.map((p) => (
+                    <option key={p.id} value={p.period}>
+                      {p.period}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <span className="text-[#a0a7b8]">至</span>
+                <NativeSelect
+                  value={periodTo}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setPeriodTo(v);
+                    if (periodFrom && v < periodFrom) setPeriodFrom(v);
+                  }}
+                  aria-label="截止期间"
+                  className="num"
+                >
+                  {periods.length === 0 && periodTo && <option value={periodTo}>{periodTo}</option>}
+                  {periods.map((p) => (
+                    <option key={p.id} value={p.period}>
+                      {p.period}
+                    </option>
+                  ))}
+                </NativeSelect>
+                {(tab === "trial-balance" || tab === "general" || tab === "auxiliary") && (
+                  <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-[#525b73]">
+                    <input
+                      type="checkbox"
+                      checked={showZero}
+                      onChange={(e) => setShowZero(e.target.checked)}
+                    />
+                    <span>显示零余额</span>
+                  </label>
                 )}
-                {periods.map((p) => (
-                  <option key={p.id} value={p.period}>
-                    {p.period}
-                  </option>
-                ))}
-              </select>
-              <span className="text-slate-400">至</span>
-              <select
-                value={periodTo}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setPeriodTo(v);
-                  if (periodFrom && v < periodFrom) setPeriodFrom(v);
-                }}
-                aria-label="截止期间"
-                className="num rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5"
-              >
-                {periods.length === 0 && periodTo && <option value={periodTo}>{periodTo}</option>}
-                {periods.map((p) => (
-                  <option key={p.id} value={p.period}>
-                    {p.period}
-                  </option>
-                ))}
-              </select>
-              {(tab === "trial-balance" || tab === "general" || tab === "auxiliary") && (
-                <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={showZero}
-                    onChange={(e) => setShowZero(e.target.checked)}
-                  />
-                  <span>显示零余额</span>
-                </label>
-              )}
-              <button
-                type="button"
-                onClick={() => void loadLedger()}
-                disabled={loading}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-slate-600 hover:bg-slate-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-                刷新
-              </button>
-            </div>
-          </div>
+                <Button variant="outline" onClick={() => void loadLedger()} disabled={loading}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                  刷新
+                </Button>
+              </div>
+            }
+          >
+            <SegmentedControl
+              size="sm"
+              value={tab}
+              options={TABS.map((t) => ({ value: t.key, label: t.label }))}
+              onChange={setTab}
+            />
+          </FilterBar>
 
           {/* 1. 科目余额表 */}
           {tab === "trial-balance" && (
             <div className="space-y-2">
               {accountCodesFilter && (
                 <div className="flex items-center gap-2 text-xs text-slate-600">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-700 ring-1 ring-teal-600/20">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#edf7f1] px-3 py-1 font-medium text-[#16794d] ring-1 ring-[#168a5a]/20">
                     穿透筛选科目：{accountCodesFilter}
                     <button
                       type="button"
                       onClick={() => setAccountCodesFilter("")}
-                      className="rounded-full hover:bg-teal-100"
+                      className="rounded-full hover:bg-[#d8eee2]"
                       aria-label="清除科目筛选"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -496,9 +469,9 @@ export default function LedgersPage() {
                   </span>
                 </div>
               )}
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="overflow-hidden border-y border-[#eceef4] bg-white">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[960px] border-collapse text-xs">
+                  <table className="fin-table min-w-[960px]">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
                         <th className="px-3 py-2 text-left font-medium">科目编码</th>
@@ -535,7 +508,7 @@ export default function LedgersPage() {
                             }`}
                             onClick={() => drillToSubsidiary(r.code)}
                           >
-                            <td className="num px-3 py-2 font-mono text-teal-700">{r.code}</td>
+                            <td className="num px-3 py-2 font-mono text-[#3c436b]">{r.code}</td>
                             <td className="px-3 py-2">
                               <span style={{ paddingLeft: `${Math.max(0, r.level - 1) * 16}px` }}>
                                 {r.name}
@@ -623,35 +596,32 @@ export default function LedgersPage() {
           {/* 2. 明细账 */}
           {tab === "subsidiary" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    value={acctSearch}
-                    onChange={(e) => setAcctSearch(e.target.value)}
-                    placeholder="过滤科目编码/名称…"
-                    className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 focus:border-teal-600 focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <select
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#e3e7f1] bg-[#fafbfe] px-4 py-2.5 text-xs">
+                <SearchInput
+                  value={acctSearch}
+                  onChange={setAcctSearch}
+                  placeholder="过滤科目编码/名称…"
+                  className="w-44"
+                />
+                <NativeSelect
                   value={selectedAcctCode}
                   onChange={(e) => setSelectedAcctCode(e.target.value)}
                   aria-label="选择明细账科目"
-                  className="min-w-[260px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
+                  className="min-w-[260px]"
                 >
                   {filteredAccounts.map((a) => (
                     <option key={a.id} value={a.code}>
                       {a.code} {a.name} {a.is_leaf ? "" : "(汇总父级)"}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
                 {subData && (
                   <span className="num ml-auto text-slate-500">
-                    期末余额：{subData.ending_direction} ¥{formatMoneyStr(subData.ending_balance)}
+                    期末余额：{subData.ending_direction} {formatRmb(subData.ending_balance)}
                   </span>
                 )}
               </div>
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
                 <table className="w-full min-w-[780px] border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -693,13 +663,13 @@ export default function LedgersPage() {
                             <td className="num px-3 py-2 font-mono text-slate-600">
                               {r.voucher_date ?? r.period}
                             </td>
-                            <td className="num px-3 py-2 font-mono font-medium text-teal-700">
+                            <td className="num px-3 py-2 font-mono font-medium text-[#3c436b]">
                               {r.voucher_no_display ?? "-"}
                             </td>
                             <td className="px-3 py-2">
                               <span>{r.summary}</span>
                               {r.aux_display.length > 0 && (
-                                <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] text-teal-700">
+                                <span className="ml-2 rounded bg-[#edf7f1] px-1.5 py-0.5 text-[10px] text-[#16794d]">
                                   {r.aux_display.map((d) => d.name).join(" / ")}
                                 </span>
                               )}
@@ -727,7 +697,7 @@ export default function LedgersPage() {
           {/* 3. 总账 */}
           {tab === "general" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#e3e7f1] bg-[#fafbfe] px-4 py-2.5 text-xs">
                 <span className="text-slate-500">筛选科目：</span>
                 <input
                   value={generalAcctCode}
@@ -747,65 +717,67 @@ export default function LedgersPage() {
                 )}
               </div>
               {loading || !glData ? (
-                <div className="rounded-xl border border-slate-200 bg-white py-10 text-center text-xs text-slate-400">
+                <div className="rounded-lg border border-[#e3e7f1] bg-[#fafbfe] py-10 text-center text-xs text-slate-400">
                   {loading ? "正在加载总账…" : "暂无数据"}
                 </div>
               ) : glData.accounts.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 bg-white py-10 text-center text-xs text-slate-400">
+                <div className="rounded-lg border border-[#e3e7f1] bg-[#fafbfe] py-10 text-center text-xs text-slate-400">
                   当前区间暂无有发生或余额的一级科目
                 </div>
               ) : (
                 glData.accounts.map((blk) => (
                   <div
                     key={blk.account_id}
-                    className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                    className="overflow-hidden border-y border-[#eceef4] bg-white"
                   >
                     <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-900">
                       <span>
-                        <span className="num font-mono text-teal-700">{blk.code}</span> {blk.name}
+                        <span className="num font-mono text-[#3c436b]">{blk.code}</span> {blk.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => drillToSubsidiary(blk.code)}
-                        className="text-[11px] font-medium text-teal-700 hover:underline"
+                        className="text-[11px] font-medium text-[#3c436b] hover:underline"
                       >
                         穿透至明细账 →
                       </button>
                     </div>
-                    <table className="w-full border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-100 text-slate-500">
-                          <th className="px-4 py-1.5 text-left font-medium">期间/摘要</th>
-                          <th className="w-36 px-3 py-1.5 text-right font-medium">借方金额</th>
-                          <th className="w-36 px-3 py-1.5 text-right font-medium">贷方金额</th>
-                          <th className="w-12 px-2 py-1.5 text-center font-medium">方向</th>
-                          <th className="w-36 px-4 py-1.5 text-right font-medium">余额</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {blk.rows.map((r, i) => (
-                          <tr
-                            key={i}
-                            className={`cursor-pointer hover:bg-slate-50 ${
-                              r.row_type === "YTD_SUBTOTAL" ? "bg-slate-50/50 font-semibold" : ""
-                            }`}
-                            onClick={() => drillToSubsidiary(blk.code, r.period)}
-                          >
-                            <td className="px-4 py-2">{r.label}</td>
-                            <td className="num px-3 py-2 text-right font-mono">
-                              {formatMoneyStr(r.debit_amount, r.row_type === "OPENING")}
-                            </td>
-                            <td className="num px-3 py-2 text-right font-mono">
-                              {formatMoneyStr(r.credit_amount, r.row_type === "OPENING")}
-                            </td>
-                            <td className="px-2 py-2 text-center text-slate-500">{r.direction}</td>
-                            <td className="num px-4 py-2 text-right font-mono">
-                              {formatMoneyStr(r.balance)}
-                            </td>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[560px] border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-100 text-slate-500">
+                            <th className="px-4 py-1.5 text-left font-medium">期间/摘要</th>
+                            <th className="w-36 px-3 py-1.5 text-right font-medium">借方金额</th>
+                            <th className="w-36 px-3 py-1.5 text-right font-medium">贷方金额</th>
+                            <th className="w-12 px-2 py-1.5 text-center font-medium">方向</th>
+                            <th className="w-36 px-4 py-1.5 text-right font-medium">余额</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {blk.rows.map((r, i) => (
+                            <tr
+                              key={i}
+                              className={`cursor-pointer hover:bg-slate-50 ${
+                                r.row_type === "YTD_SUBTOTAL" ? "bg-slate-50/50 font-semibold" : ""
+                              }`}
+                              onClick={() => drillToSubsidiary(blk.code, r.period)}
+                            >
+                              <td className="px-4 py-2">{r.label}</td>
+                              <td className="num px-3 py-2 text-right font-mono">
+                                {formatMoneyStr(r.debit_amount, r.row_type === "OPENING")}
+                              </td>
+                              <td className="num px-3 py-2 text-right font-mono">
+                                {formatMoneyStr(r.credit_amount, r.row_type === "OPENING")}
+                              </td>
+                              <td className="px-2 py-2 text-center text-slate-500">{r.direction}</td>
+                              <td className="num px-4 py-2 text-right font-mono">
+                                {formatMoneyStr(r.balance)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 ))
               )}
@@ -815,16 +787,13 @@ export default function LedgersPage() {
           {/* 4. 序时账 */}
           {tab === "chronological" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                  <input
-                    value={chronoKeyword}
-                    onChange={(e) => setChronoKeyword(e.target.value)}
-                    placeholder="搜索摘要、科目编码或名称…"
-                    className="w-60 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 focus:border-teal-600 focus:bg-white focus:outline-none"
-                  />
-                </div>
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#e3e7f1] bg-[#fafbfe] px-4 py-2.5 text-xs">
+                <SearchInput
+                  value={chronoKeyword}
+                  onChange={setChronoKeyword}
+                  placeholder="搜索摘要、科目编码或名称…"
+                  className="w-60"
+                />
                 <label className="flex cursor-pointer items-center gap-1.5 text-slate-600">
                   <input
                     type="checkbox"
@@ -837,7 +806,7 @@ export default function LedgersPage() {
                   <span className="num ml-auto text-slate-500">共 {chData.total} 条分录</span>
                 )}
               </div>
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
                 <table className="w-full min-w-[820px] border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -872,7 +841,7 @@ export default function LedgersPage() {
                           <td className="num px-3 py-2 font-mono text-slate-600">
                             {item.voucher_date}
                           </td>
-                          <td className="num px-3 py-2 font-mono font-medium text-teal-700">
+                          <td className="num px-3 py-2 font-mono font-medium text-[#3c436b]">
                             {item.voucher_no_display}
                           </td>
                           <td className="px-3 py-2">
@@ -917,19 +886,19 @@ export default function LedgersPage() {
           {/* 5. 多栏账 */}
           {tab === "multi-column" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
-                <select
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#e3e7f1] bg-[#fafbfe] px-4 py-2.5 text-xs">
+                <NativeSelect
                   value={multiColCode}
                   onChange={(e) => setMultiColCode(e.target.value)}
                   aria-label="选择多栏账父级科目"
-                  className="min-w-[220px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
+                  className="min-w-[220px]"
                 >
                   {(mcData?.available_parents ?? []).map((p) => (
                     <option key={p.id} value={p.code}>
                       {p.code} {p.name}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
                 <label className="flex cursor-pointer items-center gap-1.5 text-slate-600">
                   <input
                     type="checkbox"
@@ -939,7 +908,7 @@ export default function LedgersPage() {
                   <span>显示全部子科目专栏</span>
                 </label>
               </div>
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="overflow-hidden border-y border-[#eceef4] bg-white">
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[900px] border-collapse text-xs">
                     <thead>
@@ -992,7 +961,7 @@ export default function LedgersPage() {
                               <td className="num px-3 py-2 font-mono text-slate-600">
                                 {r.voucher_date ?? r.period}
                               </td>
-                              <td className="num px-3 py-2 font-mono font-medium text-teal-700">
+                              <td className="num px-3 py-2 font-mono font-medium text-[#3c436b]">
                                 {r.voucher_no_display ?? "-"}
                               </td>
                               <td className="px-3 py-2">{r.summary}</td>
@@ -1030,7 +999,7 @@ export default function LedgersPage() {
           {/* 6. 辅助核算余额表 / 明细账 */}
           {tab === "auxiliary" && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e3e7f1] bg-[#fafbfe] px-4 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {AUX_TABS.map((at) => (
                     <button
@@ -1064,7 +1033,7 @@ export default function LedgersPage() {
                       onClick={() => setAuxSubView("balance")}
                       className={`rounded px-2.5 py-1 ${
                         auxSubView === "balance"
-                          ? "bg-white font-medium text-teal-700 shadow-xs"
+                          ? "bg-white font-medium text-[#3c436b] shadow-xs"
                           : "text-slate-500"
                       }`}
                     >
@@ -1075,7 +1044,7 @@ export default function LedgersPage() {
                       onClick={() => setAuxSubView("detail")}
                       className={`rounded px-2.5 py-1 ${
                         auxSubView === "detail"
-                          ? "bg-white font-medium text-teal-700 shadow-xs"
+                          ? "bg-white font-medium text-[#3c436b] shadow-xs"
                           : "text-slate-500"
                       }`}
                     >
@@ -1086,13 +1055,13 @@ export default function LedgersPage() {
               </div>
 
               {auxSubView === "detail" && (
-                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs">
+                <div className="flex items-center gap-2 rounded-lg border border-[#e3e7f1] bg-[#fafbfe] px-4 py-2 text-xs">
                   <span className="text-slate-500">选择辅助档案：</span>
-                  <select
+                  <NativeSelect
                     value={auxItemId}
                     onChange={(e) => setAuxItemId(e.target.value)}
                     aria-label="选择辅助核算档案"
-                    className="min-w-[220px] rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5"
+                    className="min-w-[220px]"
                   >
                     <option value="">-- 请选择 --</option>
                     {currentAuxOptions.map((item) => (
@@ -1100,12 +1069,12 @@ export default function LedgersPage() {
                         {item.code} {item.name}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
               )}
 
               {auxSubView === "balance" ? (
-                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
                   <table className="w-full min-w-[820px] border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -1143,7 +1112,7 @@ export default function LedgersPage() {
                               setAuxSubView("detail");
                             }}
                           >
-                            <td className="px-3 py-2 font-medium text-teal-700">
+                            <td className="px-3 py-2 font-medium text-[#3c436b]">
                               <span className="num font-mono text-slate-500">{r.aux_code}</span>{" "}
                               {r.aux_name}
                             </td>
@@ -1176,7 +1145,7 @@ export default function LedgersPage() {
                   </table>
                 </div>
               ) : (
-                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
                   <table className="w-full min-w-[760px] border-collapse text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
@@ -1224,7 +1193,7 @@ export default function LedgersPage() {
                               <td className="num px-3 py-2 font-mono text-slate-600">
                                 {r.voucher_date ?? r.period}
                               </td>
-                              <td className="num px-3 py-2 font-mono font-medium text-teal-700">
+                              <td className="num px-3 py-2 font-mono font-medium text-[#3c436b]">
                                 {r.voucher_no_display ?? "-"}
                               </td>
                               <td className="px-3 py-2 text-slate-600">

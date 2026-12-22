@@ -47,6 +47,8 @@ export interface AuthState {
     phone?: string;
   }) => Promise<BookItem[]>;
   logout: () => Promise<void>;
+  switchTenant: (tenantId: string) => Promise<void>;
+  clearSession: () => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -184,6 +186,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyTokenPayload, refreshBooks],
   );
 
+  const clearSession = useCallback(() => {
+    clearStoredTokens();
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(ACTIVE_BOOK_KEY);
+    }
+    setUser(null);
+    setTenant(null);
+    setRole(null);
+    setMemberships([]);
+    setBooks([]);
+    setActiveBookState(null);
+  }, []);
+
   const logout = useCallback(async () => {
     const { refreshToken } = getStoredTokens();
     if (refreshToken) {
@@ -197,17 +212,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // 登出接口异常仍清理本地凭证
       }
     }
-    clearStoredTokens();
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ACTIVE_BOOK_KEY);
-    }
-    setUser(null);
-    setTenant(null);
-    setRole(null);
-    setMemberships([]);
-    setBooks([]);
-    setActiveBookState(null);
-  }, []);
+    clearSession();
+  }, [clearSession]);
+
+  const switchTenant = useCallback(
+    async (tenantId: string) => {
+      const { refreshToken } = getStoredTokens();
+      if (!refreshToken) {
+        throw new Error("当前会话缺少刷新令牌，请重新登录");
+      }
+      const data = await apiRequest<AuthTokenResponse>("/auth/refresh", {
+        method: "POST",
+        auth: false,
+        body: { refresh_token: refreshToken, tenant_id: tenantId },
+      });
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(ACTIVE_BOOK_KEY);
+      }
+      applyTokenPayload(data);
+      await refreshBooks();
+    },
+    [applyTokenPayload, refreshBooks],
+  );
 
   const value = useMemo<AuthState>(
     () => ({
@@ -226,6 +252,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      switchTenant,
+      clearSession,
     }),
     [
       initialized,
@@ -243,6 +271,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      switchTenant,
+      clearSession,
     ],
   );
 

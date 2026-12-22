@@ -28,9 +28,11 @@ from finbox.modules.tenant.book_service import (
     create_aux_item,
     create_book_with_seeds,
     create_sub_account,
+    delete_book_permanently,
     get_license_status,
     get_tenant_detail,
     list_tenant_members,
+    remove_tenant_member,
     update_account,
     update_aux_item,
     update_book,
@@ -54,10 +56,13 @@ from finbox.modules.tenant.schemas import (
     CreateAccountRequest,
     CreateAuxItemRequest,
     CreateBookRequest,
+    DeleteBookRequest,
+    DeleteBookResponse,
     LicenseStatusSummary,
     MemberResponse,
     OpeningBalancesResponse,
     PlanCatalogItem,
+    RemoveMemberResponse,
     TenantDetailResponse,
     TrialBalanceSummary,
     UpdateAccountRequest,
@@ -236,11 +241,34 @@ async def patch_member(
         db,
         tenant=ctx.tenant,
         actor_user_id=ctx.user.id,
+        actor_role=ctx.role,
         member_id=member_id,
         payload=payload,
         ip_address=_client_ip(request),
     )
     return ok(member, message="成员已更新")
+
+
+@tenants_router.delete(
+    "/members/{member_id}",
+    response_model=ApiResponse[RemoveMemberResponse],
+    summary="将成员移出当前租户（仅 OWNER / ADMIN，保留历史审计记录）",
+)
+async def delete_member_route(
+    member_id: uuid.UUID,
+    request: Request,
+    ctx: AuthContext = Depends(require_roles("OWNER", "ADMIN")),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[RemoveMemberResponse]:
+    res = await remove_tenant_member(
+        db,
+        tenant=ctx.tenant,
+        actor_user_id=ctx.user.id,
+        actor_role=ctx.role,
+        member_id=member_id,
+        ip_address=_client_ip(request),
+    )
+    return ok(RemoveMemberResponse.model_validate(res), message="成员已移出工作区")
 
 
 # ---------------- 企业账套 ----------------
@@ -327,12 +355,37 @@ async def patch_book(
     assert ctx.book is not None
     updated = await update_book(
         db,
+        tenant=ctx.tenant,
         book=ctx.book,
         actor_user_id=ctx.user.id,
         payload=payload,
         ip_address=_client_ip(request),
     )
     return ok(updated, message="账套已更新")
+
+
+@books_router.post(
+    "/{book_id}/delete",
+    response_model=ApiResponse[DeleteBookResponse],
+    summary="彻底删除企业账套及其全部账务数据与附件（需名称+密码二次确认，仅 OWNER / ADMIN）",
+)
+async def delete_book_route(
+    payload: DeleteBookRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_book_roles("OWNER", "ADMIN")),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[DeleteBookResponse]:
+    assert ctx.book is not None
+    res = await delete_book_permanently(
+        db,
+        tenant=ctx.tenant,
+        book=ctx.book,
+        actor_user=ctx.user,
+        confirm_name=payload.confirm_name,
+        password=payload.password,
+        ip_address=_client_ip(request),
+    )
+    return ok(DeleteBookResponse.model_validate(res), message="企业账套已彻底删除")
 
 
 # ---------------- 会计科目 ----------------

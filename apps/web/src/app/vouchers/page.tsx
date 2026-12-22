@@ -5,16 +5,15 @@ import Link from "next/link";
 import {
   AlertCircle,
   BookmarkPlus,
-  CheckCircle2,
   Download,
   Edit3,
   FileCheck2,
+  FileText,
   ListOrdered,
   Paperclip,
   Plus,
   Printer,
   RotateCcw,
-  Search,
   Send,
   Trash2,
   Undo2,
@@ -22,6 +21,20 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { useToast } from "@/components/ToastProvider";
+import { EmptyState, NoBookEmptyState, PageHeader, TableSkeleton } from "@/components/UiPrimitives";
+import { Alert } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { FilterBar, SearchInput } from "@/components/ui/filter-bar";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/select";
 import {
   ApiError,
   apiFetchBlob,
@@ -68,7 +81,7 @@ const BUILTIN_VIEWS: SavedView[] = [
 const STATUS_BADGES: Record<string, { label: string; cls: string }> = {
   DRAFT: { label: "草稿", cls: "bg-slate-100 text-slate-600" },
   APPROVED: { label: "已审核", cls: "bg-amber-50 text-amber-700 ring-1 ring-amber-600/20" },
-  POSTED: { label: "已过账", cls: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20" },
+  POSTED: { label: "已过账", cls: "bg-[#edf7f1] text-[#16794d] ring-1 ring-[#168a5a]/20" },
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -85,6 +98,7 @@ const SOURCE_LABELS: Record<string, string> = {
 
 export default function VouchersPage() {
   const { activeBook, role } = useAuth();
+  const toastApi = useToast();
   const canCreate = Boolean(role && role !== "VIEWER");
   const canApprove = role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT";
   const canPost = canApprove || role === "ACCOUNTANT";
@@ -101,7 +115,7 @@ export default function VouchersPage() {
   const [loading, setLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchReport, setBatchReport] = useState<BatchActionResult | null>(null);
-  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [detail, setDetail] = useState<VoucherDetail | null>(null);
@@ -164,10 +178,7 @@ export default function VouchersPage() {
       setPageData(data);
       setSelectedIds(new Set());
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "加载凭证列表失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "加载凭证列表失败");
     } finally {
       setLoading(false);
     }
@@ -186,10 +197,7 @@ export default function VouchersPage() {
       const d = await apiRequest<VoucherDetail>(`/books/${activeBook.id}/vouchers/${id}`);
       setDetail(d);
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "加载凭证详情失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "加载凭证详情失败");
       setDrawerOpen(false);
     } finally {
       setDetailLoading(false);
@@ -242,7 +250,7 @@ export default function VouchersPage() {
   const handleBatchAction = async (kind: "approve" | "post") => {
     if (!activeBook || selectedIds.size === 0) return;
     setActionBusy(true);
-    setMessage(null);
+    setErrorMsg(null);
     setBatchReport(null);
     try {
       const res = await apiRequest<BatchActionResult>(
@@ -255,15 +263,11 @@ export default function VouchersPage() {
       );
       setBatchReport(res);
       await Promise.all([loadVouchers(), loadPeriods()]);
-      setMessage({
-        type: res.failed === 0 ? "ok" : "err",
-        text: `批量${kind === "approve" ? "审核" : "过账"}完成：成功 ${res.succeeded} 张，失败 ${res.failed} 张`,
-      });
+      const summary = `批量${kind === "approve" ? "审核" : "过账"}完成：成功 ${res.succeeded} 张，失败 ${res.failed} 张`;
+      if (res.failed === 0) toastApi.success(summary);
+      else setErrorMsg(summary);
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "批量操作失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "批量操作失败");
     } finally {
       setActionBusy(false);
     }
@@ -272,22 +276,18 @@ export default function VouchersPage() {
   const handleRenumber = async () => {
     if (!activeBook || !period) return;
     setActionBusy(true);
-    setMessage(null);
+    setErrorMsg(null);
     try {
       const res = await apiRequest<RenumberResult>(`/books/${activeBook.id}/vouchers/renumber`, {
         method: "POST",
         body: { period, voucher_word: "记", sort_by: "voucher_date" },
       });
-      setMessage({
-        type: "ok",
-        text: `期间 ${period} 断号整理完成，重排 ${res.renumbered_count} 张凭证（共 ${res.total_vouchers} 张）`,
-      });
+      toastApi.success(
+        `期间 ${period} 断号整理完成，重排 ${res.renumbered_count} 张凭证（共 ${res.total_vouchers} 张）`,
+      );
       await loadVouchers();
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "断号整理失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "断号整理失败");
     } finally {
       setActionBusy(false);
     }
@@ -299,13 +299,13 @@ export default function VouchersPage() {
   ) => {
     if (!activeBook) return;
     setActionBusy(true);
-    setMessage(null);
+    setErrorMsg(null);
     try {
       if (kind === "delete") {
         await apiRequest(`/books/${activeBook.id}/vouchers/${v.id}`, { method: "DELETE" });
         setDrawerOpen(false);
         setDetail(null);
-        setMessage({ type: "ok", text: `草稿凭证 ${v.voucher_no_display} 已删除` });
+        toastApi.success(`草稿凭证 ${v.voucher_no_display} 已删除`);
       } else {
         const updated = await apiRequest<VoucherDetail>(
           `/books/${activeBook.id}/vouchers/${v.id}/${kind}`,
@@ -316,15 +316,12 @@ export default function VouchersPage() {
         );
         setDetail(updated);
         const label = kind === "approve" ? "已审核" : kind === "unapprove" ? "已反审核" : "已过账";
-        setMessage({ type: "ok", text: `凭证 ${updated.voucher_no_display} ${label}` });
+        toastApi.success(`凭证 ${updated.voucher_no_display} ${label}`);
       }
       await loadVouchers();
       await loadPeriods();
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "操作失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "操作失败");
     } finally {
       setActionBusy(false);
     }
@@ -333,7 +330,7 @@ export default function VouchersPage() {
   const handleReverse = async () => {
     if (!activeBook || !detail) return;
     setActionBusy(true);
-    setMessage(null);
+    setErrorMsg(null);
     try {
       const rev = await apiRequest<VoucherDetail>(
         `/books/${activeBook.id}/vouchers/${detail.id}/reverse`,
@@ -346,17 +343,11 @@ export default function VouchersPage() {
       setReverseModalOpen(false);
       setReverseReason("");
       setDetail(rev);
-      setMessage({
-        type: "ok",
-        text: `已生成并过账红字冲销凭证 ${rev.voucher_no_display}`,
-      });
+      toastApi.success(`已生成并过账红字冲销凭证 ${rev.voucher_no_display}`);
       await loadVouchers();
       await loadPeriods();
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "红字冲销失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "红字冲销失败");
     } finally {
       setActionBusy(false);
     }
@@ -369,10 +360,7 @@ export default function VouchersPage() {
       const text = await blob.text();
       setPrintHtml(text);
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "加载套打预览失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "加载套打预览失败");
     }
   };
 
@@ -387,10 +375,7 @@ export default function VouchersPage() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "生成 PDF 失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "生成 PDF 失败");
     }
   };
 
@@ -409,10 +394,7 @@ export default function VouchersPage() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "批量打印 PDF 失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "批量打印 PDF 失败");
     } finally {
       setActionBusy(false);
     }
@@ -438,80 +420,53 @@ export default function VouchersPage() {
       );
       await loadVouchers();
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "上传附件失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "上传附件失败");
     }
   };
 
   return (
     <AppShell>
       {!activeBook ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
-          <div className="text-sm font-medium text-slate-700">尚未创建企业账套</div>
-          <Link
-            href="/setup"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700"
-          >
-            前往建账向导
-          </Link>
-        </div>
+        <NoBookEmptyState />
       ) : (
         <div className="space-y-4">
-          {/* 顶栏 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-semibold text-slate-900">凭证工作台</h1>
-              <p className="mt-0.5 text-xs text-slate-500">
-                当前账套期间 <span className="num font-mono">{activeBook.current_period}</span> ·
-                点击任意凭证行可从右侧抽屉穿透查看分录、附件、红字冲销与 PDF 套打
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {canPost && period && (
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={() => void handleRenumber()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  <ListOrdered className="h-3.5 w-3.5" />
-                  断号整理
-                </button>
-              )}
-              {canCreate && (
-                <Link
-                  href="/vouchers/new"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white shadow-xs hover:bg-emerald-700"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  录入凭证
-                </Link>
-              )}
-            </div>
-          </div>
+          <PageHeader
+            title="凭证"
+            subtitle={`当前期间 ${activeBook.current_period}`}
+            actions={
+              <>
+                {canPost && period && (
+                  <Button
+                    variant="outline"
+                    disabled={actionBusy}
+                    onClick={() => void handleRenumber()}
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" />
+                    断号整理
+                  </Button>
+                )}
+                {canCreate && (
+                  <Link
+                    href="/vouchers/new"
+                    className={buttonVariants({ variant: "primary", size: "md" })}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    录入凭证
+                  </Link>
+                )}
+              </>
+            }
+          />
 
-          {message && (
-            <div
-              className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-xs ${
-                message.type === "ok"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-rose-200 bg-rose-50 text-rose-700"
-              }`}
-            >
-              {message.type === "ok" ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertCircle className="h-4 w-4 shrink-0" />
-              )}
-              <span>{message.text}</span>
-            </div>
+          {errorMsg && (
+            <Alert tone="danger" icon={<AlertCircle className="h-4 w-4" />}>
+              {errorMsg}
+            </Alert>
           )}
 
           {/* 批量失败报告 */}
           {batchReport && batchReport.failed > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs">
+            <Alert tone="warning" className="block">
               <div className="font-semibold text-amber-900">
                 批量操作逐条明细（成功 {batchReport.succeeded} / 失败 {batchReport.failed}）
               </div>
@@ -524,108 +479,121 @@ export default function VouchersPage() {
                     </li>
                   ))}
               </ul>
-            </div>
+            </Alert>
           )}
 
-          {/* 可保存筛选视图标签 */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[...BUILTIN_VIEWS, ...customViews].map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => applyView(v)}
-                  className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                    activeViewId === v.id
-                      ? "bg-emerald-600 text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
+          {/* 单行紧凑筛选视图栏 */}
+          <FilterBar
+            right={
+              <>
+                <NativeSelect
+                  value={period}
+                  onChange={(e) => setPeriod(e.target.value)}
+                  className="num"
                 >
-                  {v.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={saveCurrentView}
-                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-slate-300 px-2.5 py-1 text-[11px] text-slate-500 hover:border-teal-500 hover:text-teal-700"
-              >
-                <BookmarkPlus className="h-3 w-3" />
-                保存视图
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={period}
-                onChange={(e) => setPeriod(e.target.value)}
-                className="num rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
-              >
-                <option value="">全部期间</option>
-                {periods.map((p) => (
-                  <option key={p.id} value={p.period}>
-                    {p.period} ({p.status === "OPEN" ? "未结账" : "已结账"})
-                  </option>
-                ))}
-              </select>
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-                <input
+                  <option value="">全部期间</option>
+                  {periods.map((p) => (
+                    <option key={p.id} value={p.period}>
+                      {p.period} ({p.status === "OPEN" ? "未结账" : "已结账"})
+                    </option>
+                  ))}
+                </NativeSelect>
+                <SearchInput
                   value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
+                  onChange={setKeyword}
                   placeholder="搜索摘要或科目…"
-                  className="w-44 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-2.5 text-xs focus:border-teal-600 focus:bg-white focus:outline-none"
                 />
-              </div>
-            </div>
-          </div>
+              </>
+            }
+          >
+            {[...BUILTIN_VIEWS, ...customViews].map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => applyView(v)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  activeViewId === v.id
+                    ? "bg-[#f3f5fa] text-[#1e2433] shadow-xs ring-1 ring-[#dfe4ee]"
+                    : "text-[#8a92a6] hover:bg-[#f6f7fb] hover:text-[#1e2433]"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={saveCurrentView}
+              className="ml-1 inline-flex items-center gap-1 rounded-md border border-dashed border-[#d6dce8] px-2.5 py-1 text-[11px] text-[#8a92a6] transition hover:border-[#168a5a] hover:text-[#16794d]"
+            >
+              <BookmarkPlus className="h-3 w-3" />
+              保存视图
+            </button>
+          </FilterBar>
 
           {/* 批量操作条 */}
           {selectedIds.size > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs">
-              <span className="font-medium text-teal-900">
+            <div className="animate-slide-up sticky top-14 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cce6d8] bg-[#f3f9f6]/95 px-4 py-2 text-xs shadow-sm backdrop-blur-xs lg:top-2">
+              <span className="font-medium text-[#16794d]">
                 已选择 <span className="num font-semibold">{selectedIds.size}</span> 张凭证
               </span>
               <div className="flex items-center gap-2">
                 {canApprove && (
-                  <button
+                  <Button
                     type="button"
                     disabled={actionBusy}
                     onClick={() => void handleBatchAction("approve")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700 disabled:opacity-60"
+                    className="border-amber-600 bg-amber-600 text-white hover:bg-amber-700"
                   >
                     <FileCheck2 className="h-3.5 w-3.5" />
                     批量审核
-                  </button>
+                  </Button>
                 )}
                 {canPost && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="primary"
                     disabled={actionBusy}
                     onClick={() => void handleBatchAction("post")}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
                   >
                     <Send className="h-3.5 w-3.5" />
                     批量过账
-                  </button>
+                  </Button>
                 )}
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
                   disabled={actionBusy}
                   onClick={() => void handleBatchPrintPdf()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   批量套打 PDF
-                </button>
+                </Button>
               </div>
             </div>
           )}
 
-          {/* 高密度凭证表格 */}
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-xs">
+          {/* 极简无框凭证表格 */}
+          {loading ? (
+            <TableSkeleton rows={6} cols={8} />
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<FileText className="h-6 w-6 text-[#8a92a6]" />}
+              title="暂无凭证"
+              action={
+                canCreate ? (
+                  <Link
+                    href="/vouchers/new"
+                    className={buttonVariants({ variant: "primary", size: "md" })}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    录入凭证
+                  </Link>
+                ) : undefined
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto border-y border-[#eceef4] bg-white">
+              <table className="fin-table min-w-[780px]">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                  <tr className="text-[#525b73]">
                     <th className="w-10 px-3 py-2.5 text-center">
                       <input
                         type="checkbox"
@@ -644,21 +612,8 @@ export default function VouchersPage() {
                     <th className="px-3 py-2.5 text-center font-medium">附件</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
-                        正在加载凭证…
-                      </td>
-                    </tr>
-                  ) : items.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
-                        当前筛选条件下暂无凭证，点击右上角「录入凭证」开始记账
-                      </td>
-                    </tr>
-                  ) : (
-                    items.map((v: VoucherSummaryItem) => {
+                <tbody>
+                  {items.map((v: VoucherSummaryItem) => {
                       const badge = STATUS_BADGES[v.status] ?? {
                         label: v.status,
                         cls: "bg-slate-100 text-slate-600",
@@ -680,7 +635,7 @@ export default function VouchersPage() {
                               aria-label={`选择凭证 ${v.voucher_no_display}`}
                             />
                           </td>
-                          <td className="num px-3 py-2.5 font-mono font-medium text-teal-700">
+                          <td className="num px-3 py-2.5 font-mono font-medium text-[#3c436b]">
                             {v.voucher_no_display}
                           </td>
                           <td className="num px-3 py-2.5 font-mono text-slate-600">
@@ -725,12 +680,11 @@ export default function VouchersPage() {
                           </td>
                         </tr>
                       );
-                    })
-                  )}
+                    })}
                 </tbody>
                 {pageData && items.length > 0 && (
                   <tfoot>
-                    <tr className="border-t border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800">
+                    <tr className="border-t border-[#dfe4ee] bg-[#f8f9fc] text-xs font-semibold text-[#1e2433]">
                       <td colSpan={4} className="px-3 py-2.5">
                         筛选合计（共 <span className="num">{pageData.total}</span> 张）
                       </td>
@@ -746,7 +700,7 @@ export default function VouchersPage() {
                 )}
               </table>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -833,7 +787,7 @@ export default function VouchersPage() {
                     type="button"
                     disabled={actionBusy}
                     onClick={() => void handleSingleAction("post", detail)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#168a5a] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#12744b]"
                   >
                     <Send className="h-3.5 w-3.5" />
                     过账
@@ -864,7 +818,7 @@ export default function VouchersPage() {
               <button
                 type="button"
                 onClick={() => setPrintHtml(null)}
-                className="text-teal-700 hover:underline"
+                className="text-[#3c436b] hover:underline"
               >
                 返回分录明细
               </button>
@@ -900,7 +854,7 @@ export default function VouchersPage() {
               )}
             </div>
 
-            <div className="overflow-hidden rounded-lg border border-slate-200">
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
               <table className="w-full border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
@@ -1005,7 +959,7 @@ export default function VouchersPage() {
                             URL.revokeObjectURL(url);
                           });
                         }}
-                        className="text-teal-700 hover:underline"
+                        className="text-[#3c436b] hover:underline"
                       >
                         下载
                       </button>
@@ -1019,46 +973,43 @@ export default function VouchersPage() {
       </Drawer>
 
       {/* 红字冲销弹窗 */}
-      {reverseModalOpen && detail && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-slate-900/40"
-            onClick={() => setReverseModalOpen(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-semibold text-slate-900">
-              确认红字冲销 {detail.voucher_no_display}
-            </h3>
-            <p className="mt-1 text-xs text-slate-500">
-              系统将自动生成一张相反借贷方向的冲销凭证并立即过账，原凭证将标记为「已冲销」且保留完整审计留痕。
-            </p>
-            <input
-              value={reverseReason}
-              onChange={(e) => setReverseReason(e.target.value)}
-              placeholder="冲销原因（选填，例如：金额录入错误）"
-              className="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:border-rose-500 focus:outline-none"
-            />
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setReverseModalOpen(false)}
-                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs text-slate-600 hover:bg-slate-50"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={actionBusy}
-                onClick={() => void handleReverse()}
-                className="rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-60"
-              >
-                确认红字冲销
-              </button>
+      <Dialog
+        open={Boolean(reverseModalOpen && detail)}
+        onOpenChange={(open) => {
+          if (!open) setReverseModalOpen(false);
+        }}
+      >
+        <DialogContent className="p-5">
+          <DialogHeader className="p-0">
+            <div>
+              <DialogTitle className="text-sm font-semibold text-slate-900">
+                确认红字冲销 {detail?.voucher_no_display}
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-xs text-slate-500">
+                系统将自动生成一张相反借贷方向的冲销凭证并立即过账，原凭证将标记为「已冲销」且保留完整审计留痕。
+              </DialogDescription>
             </div>
+          </DialogHeader>
+          <Input
+            value={reverseReason}
+            onChange={(e) => setReverseReason(e.target.value)}
+            placeholder="冲销原因（选填，例如：金额录入错误）"
+            className="mt-3 text-xs focus:border-rose-500 focus:ring-rose-500/15"
+          />
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setReverseModalOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={actionBusy}
+              onClick={() => void handleReverse()}
+            >
+              确认红字冲销
+            </Button>
           </div>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

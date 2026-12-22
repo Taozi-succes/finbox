@@ -36,7 +36,7 @@ test("Phase 7: 全税种核算、企税调账与小微测算、印花税生凭�
 
   // 2. 增值税及附加：测算 -> 确认 -> 生成计提凭证(自动过账) -> 源单穿透 -> 下载 Excel
   await page.goto("/tax");
-  await expect(page.getByRole("heading", { name: "全税种核算与申报中心" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "税务申报" })).toBeVisible();
   await page.getByLabel("普票不含税销售额（可选覆盖）").fill("350000.00");
   await page.getByRole("button", { name: "计算增值税及附加" }).click();
   await expect(page.getByText(/2026-Q4 增值税及附加底稿测算完成/)).toBeVisible();

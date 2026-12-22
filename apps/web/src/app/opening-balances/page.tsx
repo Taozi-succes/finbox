@@ -1,9 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { AlertCircle, CheckCircle2, Save, Scale } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { useToast } from "@/components/ToastProvider";
+import { NoBookEmptyState, PageHeader } from "@/components/UiPrimitives";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   ApiError,
   apiRequest,
@@ -23,8 +28,14 @@ const CATEGORY_LABELS: Record<string, string> = {
   PROFIT_LOSS: "损益",
 };
 
+const CATEGORY_OPTIONS = [
+  { value: "", label: "全部末级科目" },
+  ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
+];
+
 export default function OpeningBalancesPage() {
   const { activeBook, role, refreshBooks } = useAuth();
+  const toastApi = useToast();
   const canEdit =
     role === "OWNER" ||
     role === "ADMIN" ||
@@ -38,7 +49,7 @@ export default function OpeningBalancesPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const activeBookId = activeBook?.id ?? null;
 
@@ -65,17 +76,14 @@ export default function OpeningBalancesPage() {
       setDrafts(initial);
       setDirtyIds(new Set());
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "加载期初余额失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "加载期初余额失败");
     } finally {
       setLoading(false);
     }
   }, [activeBookId]);
 
   useEffect(() => {
-    setMessage(null);
+    setErrorMsg(null);
     void loadData();
   }, [loadData]);
 
@@ -122,11 +130,11 @@ export default function OpeningBalancesPage() {
     if (!activeBook) return;
     const ids = Array.from(dirtyIds);
     if (ids.length === 0) {
-      setMessage({ type: "ok", text: "当前没有待保存的修改" });
+      toastApi.info("当前没有待保存的修改");
       return;
     }
     setSaving(true);
-    setMessage(null);
+    setErrorMsg(null);
     try {
       const items = ids.map((account_id) => {
         const d = drafts[account_id] ?? { debit: "", credit: "" };
@@ -147,18 +155,13 @@ export default function OpeningBalancesPage() {
       setServerSummary(res.trial_balance);
       setDirtyIds(new Set());
       await refreshBooks(activeBook.id);
-      setMessage({
-        type: res.trial_balance.status === "BALANCED" ? "ok" : "err",
-        text:
-          res.trial_balance.status === "BALANCED"
-            ? "期初余额已保存，借贷与会计恒等式校验平衡！"
-            : `已保存，但当前借贷差额 ${res.trial_balance.opening_diff} 元，请继续调整至 0.00。`,
-      });
+      if (res.trial_balance.status === "BALANCED") {
+        toastApi.success("期初余额已保存，借贷与会计恒等式校验平衡！");
+      } else {
+        setErrorMsg(`已保存，当前借贷差额 ${res.trial_balance.opening_diff} 元`);
+      }
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "保存期初余额失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "保存期初余额失败");
     } finally {
       setSaving(false);
     }
@@ -166,7 +169,7 @@ export default function OpeningBalancesPage() {
 
   const handleTrialBalance = async () => {
     if (!activeBook) return;
-    setMessage(null);
+    setErrorMsg(null);
     try {
       const summary = await apiRequest<TrialBalanceSummary>(
         `/books/${activeBook.id}/opening-balances/trial-balance`,
@@ -174,18 +177,17 @@ export default function OpeningBalancesPage() {
       );
       setServerSummary(summary);
       await refreshBooks(activeBook.id);
-      setMessage({
-        type: summary.status === "BALANCED" ? "ok" : "err",
-        text:
-          summary.status === "BALANCED"
-            ? `服务端试算平衡通过：借方 ${summary.total_opening_debit} = 贷方 ${summary.total_opening_credit}`
-            : `试算不平衡：差额 ${summary.opening_diff} 元（资产净额 ${summary.assets_net}）`,
-      });
+      if (summary.status === "BALANCED") {
+        toastApi.success(
+          `服务端试算平衡通过：借方 ${summary.total_opening_debit} = 贷方 ${summary.total_opening_credit}`,
+        );
+      } else {
+        setErrorMsg(
+          `试算不平衡：差额 ${summary.opening_diff} 元（资产净额 ${summary.assets_net}）`,
+        );
+      }
     } catch (err) {
-      setMessage({
-        type: "err",
-        text: err instanceof ApiError ? err.message : "试算平衡失败",
-      });
+      setErrorMsg(err instanceof ApiError ? err.message : "试算平衡失败");
     }
   };
 
@@ -196,196 +198,152 @@ export default function OpeningBalancesPage() {
   return (
     <AppShell>
       {!activeBook ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-12 text-center">
-          <div className="text-sm font-medium text-slate-700">请先创建企业账套</div>
-          <Link
-            href="/setup"
-            className="mt-4 inline-flex items-center rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700"
-          >
-            前往建账向导
-          </Link>
-        </div>
+        <NoBookEmptyState />
       ) : (
         <div className="space-y-4 pb-20">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-semibold text-slate-900">期初余额与试算平衡</h1>
-              <p className="mt-0.5 text-xs text-slate-500">
-                启用期间 <span className="num font-mono">{activeBook.start_period}</span> · 仅展示末级可记账科目，同一科目单边录入，输入即实时计算借贷差额
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleTrialBalance()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <Scale className="h-3.5 w-3.5" />
-                试算平衡校验
-              </button>
-              {canEdit && (
-                <button
-                  type="button"
-                  disabled={saving || serverSummary?.opening_locked}
-                  onClick={() => void handleSave()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {saving ? "保存中…" : `保存期初余额${dirtyIds.size > 0 ? ` (${dirtyIds.size})` : ""}`}
-                </button>
-              )}
-            </div>
-          </div>
+          <PageHeader
+            title="期初余额"
+            subtitle={`启用期间 ${activeBook.start_period}`}
+            actions={
+              <>
+                <Button variant="outline" onClick={() => void handleTrialBalance()}>
+                  <Scale className="h-3.5 w-3.5" />
+                  试算平衡校验
+                </Button>
+                {canEdit && (
+                  <Button
+                    variant="primary"
+                    disabled={saving || serverSummary?.opening_locked}
+                    onClick={() => void handleSave()}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {saving
+                      ? "保存中…"
+                      : `保存期初余额${dirtyIds.size > 0 ? ` (${dirtyIds.size})` : ""}`}
+                  </Button>
+                )}
+              </>
+            }
+          />
 
-          {message && (
-            <div
-              className={`flex items-center gap-2 rounded-lg border px-4 py-2.5 text-xs ${
-                message.type === "ok"
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                  : "border-rose-200 bg-rose-50 text-rose-700"
-              }`}
-            >
-              {message.type === "ok" ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-              ) : (
-                <AlertCircle className="h-4 w-4 shrink-0" />
-              )}
-              <span>{message.text}</span>
-            </div>
+          {errorMsg && (
+            <Alert tone="danger" icon={<AlertCircle className="h-4 w-4" />}>
+              {errorMsg}
+            </Alert>
           )}
 
-          {/* 分类筛选 */}
-          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5">
-            {[{ k: "", l: "全部末级科目" }, ...Object.entries(CATEGORY_LABELS).map(([k, l]) => ({ k, l }))].map(
-              (tab) => (
-                <button
-                  key={tab.k || "ALL"}
-                  type="button"
-                  onClick={() => setCategoryFilter(tab.k)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                    categoryFilter === tab.k
-                      ? "bg-emerald-600 text-white"
-                      : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {tab.l}
-                </button>
-              ),
-            )}
+          <div className="border-y border-[#eceef4] py-2.5">
+            <SegmentedControl
+              size="sm"
+              value={categoryFilter}
+              options={CATEGORY_OPTIONS}
+              onChange={setCategoryFilter}
+            />
           </div>
 
-          {/* 高密度期初录入表格 */}
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[680px] border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                    <th className="px-4 py-2.5 text-left font-medium">编码</th>
-                    <th className="px-4 py-2.5 text-left font-medium">科目名称</th>
-                    <th className="px-4 py-2.5 text-left font-medium">大类</th>
-                    <th className="px-4 py-2.5 text-center font-medium">方向</th>
-                    <th className="px-4 py-2.5 text-right font-medium">期初借方（元）</th>
-                    <th className="px-4 py-2.5 text-right font-medium">期初贷方（元）</th>
+          <div className="overflow-x-auto rounded-xl border border-[#e3e7f1] bg-white">
+            <table className="fin-table min-w-[680px]">
+              <thead>
+                <tr>
+                  <th className="text-left">编码</th>
+                  <th className="text-left">科目名称</th>
+                  <th className="text-left">大类</th>
+                  <th className="text-center">方向</th>
+                  <th className="text-right">期初借方（元）</th>
+                  <th className="text-right">期初贷方（元）</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-[#8a92a6]">
+                      加载中…
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                        正在加载末级科目…
-                      </td>
-                    </tr>
-                  ) : (
-                    visibleRows.map((r) => {
-                      const d = drafts[r.account_id] ?? { debit: "", credit: "" };
-                      return (
-                        <tr key={r.account_id} className="hover:bg-slate-50/80">
-                          <td className="num px-4 py-1.5 font-mono text-slate-700">{r.code}</td>
-                          <td className="px-4 py-1.5 font-medium text-slate-900">{r.name}</td>
-                          <td className="px-4 py-1.5 text-slate-500">
-                            {CATEGORY_LABELS[r.category] ?? r.category}
-                          </td>
-                          <td className="px-4 py-1.5 text-center">
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                r.normal_balance === "DEBIT"
-                                  ? "bg-sky-50 text-sky-700"
-                                  : "bg-amber-50 text-amber-700"
-                              }`}
-                            >
-                              {r.normal_balance === "DEBIT" ? "借" : "贷"}
-                            </span>
-                          </td>
-                          <td className="px-4 py-1.5 text-right">
-                            <input
-                              disabled={!canEdit || serverSummary?.opening_locked}
-                              value={d.debit}
-                              onChange={(e) => updateCell(r.account_id, "debit", e.target.value)}
-                              placeholder="0.00"
-                              className="num w-36 rounded border border-slate-200 bg-white px-2.5 py-1 text-right font-mono text-xs focus:border-teal-600 focus:outline-none disabled:bg-slate-100"
-                            />
-                          </td>
-                          <td className="px-4 py-1.5 text-right">
-                            <input
-                              disabled={!canEdit || serverSummary?.opening_locked}
-                              value={d.credit}
-                              onChange={(e) => updateCell(r.account_id, "credit", e.target.value)}
-                              placeholder="0.00"
-                              className="num w-36 rounded border border-slate-200 bg-white px-2.5 py-1 text-right font-mono text-xs focus:border-teal-600 focus:outline-none disabled:bg-slate-100"
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                ) : (
+                  visibleRows.map((r) => {
+                    const d = drafts[r.account_id] ?? { debit: "", credit: "" };
+                    return (
+                      <tr key={r.account_id}>
+                        <td className="num font-mono text-[#525b73]">{r.code}</td>
+                        <td className="font-medium text-[#1e2433]">{r.name}</td>
+                        <td className="text-[#8a92a6]">
+                          {CATEGORY_LABELS[r.category] ?? r.category}
+                        </td>
+                        <td className="text-center">
+                          <Badge tone={r.normal_balance === "DEBIT" ? "indigo" : "warning"}>
+                            {r.normal_balance === "DEBIT" ? "借" : "贷"}
+                          </Badge>
+                        </td>
+                        <td className="text-right">
+                          <input
+                            disabled={!canEdit || serverSummary?.opening_locked}
+                            value={d.debit}
+                            onChange={(e) => updateCell(r.account_id, "debit", e.target.value)}
+                            placeholder="0.00"
+                            className="num w-36 rounded-md border border-[#dfe4ee] bg-white px-2.5 py-1 text-right font-mono text-xs text-[#1e2433] transition focus:border-[#168a5a] focus:outline-none focus:ring-2 focus:ring-[#168a5a]/15 disabled:bg-[#f6f7fb]"
+                          />
+                        </td>
+                        <td className="text-right">
+                          <input
+                            disabled={!canEdit || serverSummary?.opening_locked}
+                            value={d.credit}
+                            onChange={(e) => updateCell(r.account_id, "credit", e.target.value)}
+                            placeholder="0.00"
+                            className="num w-36 rounded-md border border-[#dfe4ee] bg-white px-2.5 py-1 text-right font-mono text-xs text-[#1e2433] transition focus:border-[#168a5a] focus:outline-none focus:ring-2 focus:ring-[#168a5a]/15 disabled:bg-[#f6f7fb]"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
 
-          {/* 吸底 TotalLines 试算平衡合计条 */}
-          <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white/95 px-5 py-3 shadow-lg backdrop-blur">
+          {/* 吸底试算平衡合计条 */}
+          <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#e3e7f1] bg-white/95 px-5 py-3 shadow-[0_12px_32px_-12px_rgba(30,36,51,0.16)] backdrop-blur">
             <div className="flex flex-wrap items-center gap-6 text-xs">
               <div>
-                <div className="text-[11px] text-slate-400">借方合计</div>
-                <div className="num text-base font-semibold text-slate-900">
+                <div className="text-[11px] text-[#8a92a6]">借方合计</div>
+                <div className="num font-mono text-base font-medium text-[#1e2433]">
                   {formatCents(liveTotals.totalDr)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">贷方合计</div>
-                <div className="num text-base font-semibold text-slate-900">
+                <div className="text-[11px] text-[#8a92a6]">贷方合计</div>
+                <div className="num font-mono text-base font-medium text-[#1e2433]">
                   {formatCents(liveTotals.totalCr)}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">借贷差额</div>
+                <div className="text-[11px] text-[#8a92a6]">借贷差额</div>
                 <div
-                  className={`num text-base font-semibold ${
-                    liveTotals.balanced ? "text-emerald-700" : "text-rose-600"
+                  className={`num font-mono text-base font-semibold ${
+                    liveTotals.balanced ? "text-[#16794d]" : "text-rose-600"
                   }`}
                 >
                   {formatCents(liveTotals.diff)}
                 </div>
               </div>
-              <div className="hidden border-l border-slate-200 pl-6 sm:block">
-                <div className="text-[11px] text-slate-400">资产净额</div>
-                <div className="num text-sm font-medium text-slate-800">
+              <div className="hidden border-l border-[#eceef4] pl-6 sm:block">
+                <div className="text-[11px] text-[#8a92a6]">资产净额</div>
+                <div className="num font-mono text-sm font-medium text-[#2f364d]">
                   {formatCents(liveTotals.assetsNet)}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div>
               {liveTotals.balanced ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20">
+                <Badge tone="success">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   借贷已平衡
-                </span>
+                </Badge>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-3 py-1 text-xs font-medium text-rose-700 ring-1 ring-rose-600/20">
+                <Badge tone="danger">
                   <AlertCircle className="h-3.5 w-3.5" />
                   借贷不平衡
-                </span>
+                </Badge>
               )}
             </div>
           </div>

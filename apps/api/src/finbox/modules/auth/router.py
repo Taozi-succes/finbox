@@ -5,24 +5,37 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finbox.core.database import get_db
 from finbox.core.responses import ApiResponse, ok
-from finbox.modules.auth.deps import AuthContext, get_tenant_context
+from finbox.modules.auth.deps import (
+    AuthContext,
+    AuthenticatedUser,
+    get_current_user,
+    get_tenant_context,
+)
 from finbox.modules.auth.schemas import (
     AuthTokenResponse,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    DeleteAccountResponse,
     LoginRequest,
     LogoutRequest,
     MeResponse,
     RefreshRequest,
     RegisterRequest,
+    UpdateProfileRequest,
+    UserSummary,
 )
 from finbox.modules.auth.service import (
     build_tenant_summary,
     build_user_summary,
+    change_user_password,
+    delete_user_account,
     format_membership_summaries,
     load_user_memberships,
     login_user,
     logout_user,
     refresh_tokens,
     register_user,
+    update_user_profile,
 )
 
 router = APIRouter(prefix="/auth", tags=["认证与会话"])
@@ -121,3 +134,57 @@ async def me(
             memberships=format_membership_summaries(memberships),
         )
     )
+
+
+@router.patch(
+    "/profile",
+    response_model=ApiResponse[UserSummary],
+    summary="更新当前用户个人资料（姓名、手机号）",
+)
+async def patch_profile(
+    payload: UpdateProfileRequest,
+    auth: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[UserSummary]:
+    updated = await update_user_profile(db, user=auth.user, payload=payload)
+    return ok(updated, message="个人资料已更新")
+
+
+@router.post(
+    "/change-password",
+    response_model=ApiResponse[dict[str, bool]],
+    summary="修改当前用户登录密码并吊销历史刷新令牌",
+)
+async def change_password_route(
+    payload: ChangePasswordRequest,
+    request: Request,
+    auth: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[dict[str, bool]]:
+    await change_user_password(
+        db,
+        user=auth.user,
+        payload=payload,
+        ip_address=_client_ip(request),
+    )
+    return ok({"changed": True}, message="登录密码已修改")
+
+
+@router.post(
+    "/delete-account",
+    response_model=ApiResponse[DeleteAccountResponse],
+    summary="安全注销本人账号（可选一并销毁独自拥有的测试工作区及账套）",
+)
+async def delete_account_route(
+    payload: DeleteAccountRequest,
+    request: Request,
+    auth: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[DeleteAccountResponse]:
+    res = await delete_user_account(
+        db,
+        user=auth.user,
+        payload=payload,
+        ip_address=_client_ip(request),
+    )
+    return ok(res, message="账号已安全注销")
