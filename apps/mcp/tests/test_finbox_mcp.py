@@ -18,28 +18,36 @@ from finbox_mcp.client import (
     FinBoxApiError,
     FinBoxMcpConfig,
     collect_invoice_files,
+    validate_bank_statement_file,
 )
 from finbox_mcp.money import (
     parse_non_negative_money,
     parse_positive_money,
+    parse_signed_money,
     validate_balanced_lines,
 )
 from finbox_mcp.server import (
     approve_and_post_voucher,
     classify_bank_transaction,
     create_aux_item,
+    create_bank_account,
+    create_bank_rule,
     create_owner_transaction_draft,
     create_voucher_draft,
     generate_bank_vouchers_draft,
     generate_invoice_vouchers_draft,
+    get_bank_reconciliation,
     get_closing_preview,
     get_voucher_detail,
+    list_bank_rules,
+    run_bank_pipeline,
     set_client_override,
     update_tax_checklist,
+    upload_local_bank_statement,
 )
 
 DEFAULT_EXPECTED_TOOLS = {
-    # L0 只读（15）
+    # L0 只读（17）
     "get_workspace_info",
     "list_accounts",
     "list_aux_items",
@@ -51,15 +59,21 @@ DEFAULT_EXPECTED_TOOLS = {
     "get_closing_preview",
     "list_invoices",
     "list_bank_accounts",
+    "list_bank_rules",
     "list_bank_transactions",
+    "get_bank_reconciliation",
     "get_tax_calendar",
     "get_owner_ledger",
     "get_tax_filing_guide",
-    # L1 草稿 / 可逆写入（10）
+    # L1 草稿 / 可逆写入（14）
     "create_voucher_draft",
     "create_owner_transaction_draft",
     "create_aux_item",
+    "create_bank_account",
+    "create_bank_rule",
+    "upload_local_bank_statement",
     "classify_bank_transaction",
+    "run_bank_pipeline",
     "generate_invoice_vouchers_draft",
     "generate_bank_vouchers_draft",
     "upload_local_invoices",
@@ -73,6 +87,7 @@ EXPECTED_PROMPTS = {
     "monthly_close_check",
     "pre_filing_audit",
     "record_owner_expense",
+    "import_and_reconcile_bank",
 }
 
 
@@ -105,6 +120,46 @@ def test_money_rejects_float_bool_negative_and_extra_precision() -> None:
         parse_positive_money(9.99)
     with pytest.raises(ValueError, match="bool"):
         parse_positive_money(False)
+
+    assert parse_signed_money("-120.50") == Decimal("-120.50")
+    assert parse_signed_money("0") == Decimal("0.00")
+    assert parse_signed_money("88.9") == Decimal("88.90")
+    with pytest.raises(ValueError, match="float"):
+        parse_signed_money(1.5)
+    with pytest.raises(ValueError, match="bool"):
+        parse_signed_money(True)
+    with pytest.raises(ValueError, match="两位小数"):
+        parse_signed_money("-1.234")
+
+
+def test_validate_bank_statement_file(tmp_path: Path) -> None:
+    csv_file = tmp_path / "stmt.csv"
+    csv_file.write_text("日期,金额\n2026-12-01,100.00\n", encoding="utf-8")
+    xlsx_file = tmp_path / "stmt.xlsx"
+    xlsx_file.write_bytes(b"PK\x03\x04dummy")
+    pdf_file = tmp_path / "inv.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4")
+    empty_csv = tmp_path / "empty.csv"
+    empty_csv.write_bytes(b"")
+
+    assert validate_bank_statement_file(str(csv_file)) == csv_file.resolve()
+    assert validate_bank_statement_file(str(xlsx_file)) == xlsx_file.resolve()
+
+    with pytest.raises(FinBoxApiError) as exc_pdf:
+        validate_bank_statement_file(str(pdf_file))
+    assert exc_pdf.value.error_code == "UNSUPPORTED_FILE_TYPE"
+
+    with pytest.raises(FinBoxApiError) as exc_dir:
+        validate_bank_statement_file(str(tmp_path))
+    assert exc_dir.value.error_code == "INVALID_PATH"
+
+    with pytest.raises(FinBoxApiError) as exc_miss:
+        validate_bank_statement_file(str(tmp_path / "missing.csv"))
+    assert exc_miss.value.error_code == "FILE_NOT_FOUND"
+
+    with pytest.raises(FinBoxApiError) as exc_empty:
+        validate_bank_statement_file(str(empty_csv))
+    assert exc_empty.value.error_code == "EMPTY_FILE"
 
 
 def test_config_bool_env_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -511,7 +566,136 @@ async def test_l2_approve_and_post_double_gate() -> None:
         await enabled_client.aclose()
 
 
-async def test_live_stdio_mcp_default_mode_25_tools_and_4_prompts() -> None:
+async def test_resolve_bank_account_id_cases() -> None:
+    state = {"accounts": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/books/book-1/banking/accounts":
+            return _ok(state["accounts"])
+        return httpx.Response(404)
+
+    client = FinBoxApiClient(
+        FinBoxMcpConfig(access_token="tok-static"),
+        transport=httpx.MockTransport(handler),
+    )
+    try:
+        # 0 个启用账户
+        with pytest.raises(FinBoxApiError) as e0:
+            await client.resolve_bank_account_id("book-1")
+        assert e0.value.error_code == "NO_ACTIVE_BANK_ACCOUNT"
+
+        # 唯一启用账户自动选中
+        state["accounts"] = [
+            {"id": "ba-1", "bank_name": "招行", "account_name": "基本户", "is_active": True},
+            {"id": "ba-old", "bank_name": "工行", "account_name": "停用", "is_active": False},
+        ]
+        assert await client.resolve_bank_account_id("book-1") == "ba-1"
+
+        # 多个启用账户要求显式指定
+        state["accounts"].append(
+            {"id": "ba-2", "bank_name": "建行", "account_name": "一般户", "is_active": True}
+        )
+        with pytest.raises(FinBoxApiError) as e2:
+            await client.resolve_bank_account_id("book-1")
+        assert e2.value.error_code == "MULTIPLE_BANK_ACCOUNTS"
+        assert await client.resolve_bank_account_id("book-1", "ba-2") == "ba-2"
+    finally:
+        await client.aclose()
+
+
+async def test_banking_full_lifecycle_mcp_tools(tmp_path: Path) -> None:
+    csv_file = tmp_path / "cmb_202612.csv"
+    csv_file.write_text("交易日期,摘要,金额\n2026-12-10,银行手续费,-15.00\n", encoding="utf-8")
+    calls: list[tuple[str, str, dict[str, object] | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        is_json = (request.headers.get("content-type") or "").startswith("application/json")
+        body = json.loads(request.content.decode("utf-8")) if is_json and request.content else None
+        calls.append((request.method, request.url.path, body))
+        if request.url.path == "/api/v1/books":
+            return _ok([{"id": "book-1", "name": "星辰OPC", "status": "ACTIVE"}])
+        if request.method == "GET" and request.url.path == "/api/v1/books/book-1/banking/accounts":
+            return _ok(
+                [{"id": "ba-1", "bank_name": "招行", "account_name": "基本户", "is_active": True}]
+            )
+        if request.method == "POST" and request.url.path == "/api/v1/books/book-1/banking/accounts":
+            return _ok({"id": "ba-new", "bank_name": "招行", "account_name": "基本户"})
+        if request.method == "GET" and request.url.path == "/api/v1/books/book-1/banking/rules":
+            return _ok([{"id": "r-1", "name": "银行手续费"}])
+        if request.method == "POST" and request.url.path == "/api/v1/books/book-1/banking/rules":
+            return _ok({"id": "r-2", "name": "阿里云"})
+        if request.method == "POST" and request.url.path == "/api/v1/books/book-1/banking/import":
+            assert request.url.path.endswith("/banking/import")
+            assert b"cmb_202612.csv" in request.content
+            assert b"ba-1" in request.content
+            return _ok({"imported_count": 1, "duplicate_count": 0, "failed_count": 0})
+        if request.url.path.endswith("/banking/pipeline/classify"):
+            return _ok({"step": "CLASSIFY", "processed": 1, "updated": 1})
+        if request.url.path.endswith("/banking/pipeline/match"):
+            return _ok({"step": "MATCH", "processed": 1, "updated": 0})
+        if request.url.path.endswith("/banking/pipeline/detect-transfers"):
+            return _ok({"step": "DETECT_TRANSFERS", "processed": 1, "updated": 0})
+        if request.url.path == "/api/v1/books/book-1/banking/reconciliation":
+            assert request.url.params.get("bank_account_id") == "ba-1"
+            assert request.url.params.get("period") == "2026-12"
+            return _ok({"period": "2026-12", "is_balanced": True, "diff": "0.00"})
+        return httpx.Response(404)
+
+    client = FinBoxApiClient(
+        FinBoxMcpConfig(access_token="tok-static"),
+        transport=httpx.MockTransport(handler),
+    )
+    set_client_override(client)
+    try:
+        bad_acct = await create_bank_account(
+            "招行", "基本户", "622588001", opening_bank_balance=10.5  # type: ignore[arg-type]
+        )
+        assert bad_acct["error_code"] == "VALIDATION_ERROR"
+        acct_res = await create_bank_account(
+            "招行", "基本户", "622588001", opening_bank_balance="-100.00"
+        )
+        assert acct_res["id"] == "ba-new"
+
+        rules_res = await list_bank_rules()
+        assert rules_res["count"] == 1
+
+        bad_rule = await create_bank_rule("阿里云", "阿里云", target_account_code="")
+        assert bad_rule["error_code"] == "VALIDATION_ERROR"
+        bad_dir = await create_bank_rule(
+            "阿里云", "阿里云", target_account_code="560202", direction="UP"
+        )
+        assert bad_dir["error_code"] == "VALIDATION_ERROR"
+        rule_res = await create_bank_rule(
+            "阿里云", "阿里云", target_account_code="560202", direction="out", priority=50
+        )
+        assert rule_res["id"] == "r-2"
+
+        imp_res = await upload_local_bank_statement(
+            str(csv_file), run_pipeline=True, period="2026-12"
+        )
+        assert imp_res["tier"] == "L1"
+        assert imp_res["bank_account_id"] == "ba-1"
+        assert imp_res["import_result"]["imported_count"] == 1
+        assert imp_res["pipeline"]["steps_executed"] == [
+            "CLASSIFY",
+            "MATCH",
+            "DETECT_TRANSFERS",
+        ]
+
+        bad_step = await run_bank_pipeline(steps=["DROP_ALL"])
+        assert bad_step["error_code"] == "VALIDATION_ERROR"
+
+        pipe_res = await run_bank_pipeline(steps=["classify"], period="2026-12")
+        assert pipe_res["steps_executed"] == ["CLASSIFY"]
+
+        rec_res = await get_bank_reconciliation(period="2026-12")
+        assert rec_res["is_balanced"] is True
+    finally:
+        set_client_override(None)
+        await client.aclose()
+
+
+async def test_live_stdio_mcp_default_mode_31_tools_and_5_prompts() -> None:
     env = dict(os.environ)
     env.pop("FINBOX_MCP_ALLOW_POST", None)
     params = StdioServerParameters(command=sys.executable, args=["-m", "finbox_mcp"], env=env)
@@ -524,17 +708,19 @@ async def test_live_stdio_mcp_default_mode_25_tools_and_4_prompts() -> None:
         by_name = {t.name: t for t in tools_res.tools}
         assert set(by_name.keys()) == DEFAULT_EXPECTED_TOOLS
         assert "approve_and_post_voucher" not in by_name
-        assert by_name["get_owner_ledger"].annotations is not None
-        assert by_name["get_owner_ledger"].annotations.read_only_hint is True
-        assert by_name["create_owner_transaction_draft"].annotations is not None
-        assert by_name["create_owner_transaction_draft"].annotations.read_only_hint is False
-        assert by_name["create_owner_transaction_draft"].annotations.destructive_hint is False
+        assert by_name["get_bank_reconciliation"].annotations is not None
+        assert by_name["get_bank_reconciliation"].annotations.read_only_hint is True
+        assert by_name["upload_local_bank_statement"].annotations is not None
+        assert by_name["upload_local_bank_statement"].annotations.read_only_hint is False
+        assert by_name["upload_local_bank_statement"].annotations.destructive_hint is False
+        assert by_name["run_bank_pipeline"].annotations is not None
+        assert by_name["run_bank_pipeline"].annotations.idempotent_hint is True
 
         prompts_res = await session.list_prompts()
         assert {p.name for p in prompts_res.prompts} == EXPECTED_PROMPTS
 
 
-async def test_live_stdio_mcp_l2_opt_in_26_tools() -> None:
+async def test_live_stdio_mcp_l2_opt_in_32_tools() -> None:
     env = dict(os.environ)
     env["FINBOX_MCP_ALLOW_POST"] = "true"
     params = StdioServerParameters(command=sys.executable, args=["-m", "finbox_mcp"], env=env)

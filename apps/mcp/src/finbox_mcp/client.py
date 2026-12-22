@@ -15,13 +15,17 @@ import httpx
 logger = logging.getLogger("finbox_mcp.client")
 
 ALLOWED_INVOICE_EXTENSIONS = frozenset({".xml", ".ofd", ".pdf"})
+ALLOWED_BANK_STATEMENT_EXTENSIONS = frozenset({".csv", ".xlsx"})
 MAX_INVOICE_BATCH_FILES = 50
 MAX_INVOICE_FILE_BYTES = 20 * 1024 * 1024
+MAX_BANK_STATEMENT_FILE_BYTES = 20 * 1024 * 1024
 
 _MIME_FALLBACKS = {
     ".xml": "application/xml",
     ".ofd": "application/ofd",
     ".pdf": "application/pdf",
+    ".csv": "text/csv",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 
 
@@ -170,6 +174,51 @@ def collect_invoice_files(raw_paths: list[str]) -> list[Path]:
                 status_code=422,
             )
     return collected
+
+
+def validate_bank_statement_file(raw_path: str) -> Path:
+    """校验本地银行对账单文件路径、格式（.csv / .xlsx）与大小上限（20MB）。"""
+    cleaned = (raw_path or "").strip()
+    if not cleaned:
+        raise FinBoxApiError(
+            "请提供本地银行对账单文件路径（.csv / .xlsx）",
+            error_code="EMPTY_FILE_LIST",
+            status_code=422,
+        )
+    p = Path(cleaned).expanduser().resolve()
+    if not p.exists():
+        raise FinBoxApiError(
+            f"本地路径不存在：{raw_path}",
+            error_code="FILE_NOT_FOUND",
+            status_code=404,
+        )
+    if not p.is_file():
+        raise FinBoxApiError(
+            f"仅支持单个对账单文件（不支持文件夹）：{raw_path}",
+            error_code="INVALID_PATH",
+            status_code=422,
+        )
+    ext = p.suffix.lower()
+    if ext not in ALLOWED_BANK_STATEMENT_EXTENSIONS:
+        raise FinBoxApiError(
+            f"不支持的对账单格式（仅支持 .csv / .xlsx）：{p.name}",
+            error_code="UNSUPPORTED_FILE_TYPE",
+            status_code=422,
+        )
+    size = p.stat().st_size
+    if size == 0:
+        raise FinBoxApiError(
+            f"文件内容为空：{p.name}",
+            error_code="EMPTY_FILE",
+            status_code=422,
+        )
+    if size > MAX_BANK_STATEMENT_FILE_BYTES:
+        raise FinBoxApiError(
+            f"文件超过 20MB 上限：{p.name}",
+            error_code="FILE_TOO_LARGE",
+            status_code=422,
+        )
+    return p
 
 
 class FinBoxApiClient:
@@ -385,3 +434,59 @@ class FinBoxApiClient:
             files=multipart,
             form_data={"direction": resolved_dir},
         )
+
+    async def resolve_bank_account_id(
+        self, book_id: str, bank_account_id: str | None = None
+    ) -> str:
+        explicit = (bank_account_id or "").strip()
+        if explicit:
+            return explicit
+        data = await self.request("GET", f"/api/v1/books/{book_id}/banking/accounts")
+        accounts = list(data) if isinstance(data, list) else []
+        active = [a for a in accounts if a.get("is_active", True)]
+        if len(active) == 1:
+            return str(active[0]["id"])
+        if len(active) == 0:
+            raise FinBoxApiError(
+                "当前账套尚无启用中的银行账户，请先调用 create_bank_account 创建对公户",
+                error_code="NO_ACTIVE_BANK_ACCOUNT",
+                status_code=404,
+            )
+        options = "；".join(
+            f"{a.get('bank_name')} {a.get('account_name')} ({a.get('id')})" for a in active
+        )
+        raise FinBoxApiError(
+            f"检测到多个启用中的银行账户，请显式传入 bank_account_id。可选：{options}",
+            error_code="MULTIPLE_BANK_ACCOUNTS",
+            status_code=400,
+            details=[
+                {
+                    "id": a.get("id"),
+                    "bank_name": a.get("bank_name"),
+                    "account_name": a.get("account_name"),
+                }
+                for a in active
+            ],
+        )
+
+    async def upload_bank_statement(
+        self,
+        book_id: str,
+        file_path: str,
+        *,
+        bank_account_id: str | None = None,
+        bank_preset: str = "GENERIC",
+    ) -> tuple[str, Any]:
+        path = validate_bank_statement_file(file_path)
+        resolved_bank_id = await self.resolve_bank_account_id(book_id, bank_account_id)
+        ext = path.suffix.lower()
+        guessed, _ = mimetypes.guess_type(path.name)
+        mime = guessed or _MIME_FALLBACKS.get(ext, "application/octet-stream")
+        preset = (bank_preset or "GENERIC").strip().upper() or "GENERIC"
+        data = await self.request(
+            "POST",
+            f"/api/v1/books/{book_id}/banking/import",
+            files=[("file", (path.name, path.read_bytes(), mime))],
+            form_data={"bank_account_id": resolved_bank_id, "bank_preset": preset},
+        )
+        return resolved_bank_id, data

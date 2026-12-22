@@ -41,6 +41,27 @@ def parse_positive_money(value: Any, *, field_name: str = "金额") -> Decimal:
     return dec
 
 
+def parse_signed_money(value: Any, *, field_name: str = "金额") -> Decimal:
+    """将字符串或整数金额解析为可正可负 Decimal（两位小数），拒绝 float/bool。"""
+    if isinstance(value, (bool, float)):
+        raise ValueError(f"{field_name}严禁传入 float 或 bool，请使用字符串（如 \"123.45\"）")
+    if value is None:
+        return ZERO
+    raw = str(value).strip().replace(",", "")
+    if not raw:
+        return ZERO
+    try:
+        dec = Decimal(raw)
+    except InvalidOperation as exc:
+        raise ValueError(f"{field_name}格式非法：{value!r}") from exc
+    if not dec.is_finite():
+        raise ValueError(f"{field_name}必须是有限数值：{value!r}")
+    quantized = dec.quantize(_CENT, rounding=ROUND_HALF_UP)
+    if dec != quantized:
+        raise ValueError(f"{field_name}最多支持两位小数：{value!r}")
+    return quantized
+
+
 def format_money(value: Decimal) -> str:
     return f"{value.quantize(_CENT, rounding=ROUND_HALF_UP):.2f}"
 
