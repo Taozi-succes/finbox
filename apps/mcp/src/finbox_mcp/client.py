@@ -54,6 +54,16 @@ class FinBoxApiError(RuntimeError):
         return payload
 
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+
+
+def _parse_bool_env(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in _TRUE_VALUES
+
+
 @dataclass(slots=True)
 class FinBoxMcpConfig:
     api_url: str = "http://127.0.0.1:8100"
@@ -63,6 +73,7 @@ class FinBoxMcpConfig:
     tenant_id: str | None = None
     default_book_id: str | None = None
     timeout_seconds: float = 30.0
+    allow_l2_post: bool = False
 
     @classmethod
     def from_env(cls) -> FinBoxMcpConfig:
@@ -80,6 +91,7 @@ class FinBoxMcpConfig:
             tenant_id=(os.getenv("FINBOX_TENANT_ID") or "").strip() or None,
             default_book_id=(os.getenv("FINBOX_DEFAULT_BOOK_ID") or "").strip() or None,
             timeout_seconds=timeout,
+            allow_l2_post=_parse_bool_env("FINBOX_MCP_ALLOW_POST", default=False),
         )
 
 

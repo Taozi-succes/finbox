@@ -16,6 +16,8 @@
           FINBOX_API_URL: "http://127.0.0.1:8100"
           FINBOX_EMAIL: !!js process.env.FINBOX_EMAIL
           FINBOX_PASSWORD: !!js process.env.FINBOX_PASSWORD
+          # 可选 L2 不可逆单笔过账开关（默认 false，仅在明确需要预览确认过账时改为 "true"）：
+          FINBOX_MCP_ALLOW_POST: "false"
           # 也可以直接填你的预签发 Token（二选一）：
           # FINBOX_ACCESS_TOKEN: !!js process.env.FINBOX_ACCESS_TOKEN
           # 多账套工作区建议指定默认账套 ID：

@@ -6,7 +6,8 @@
       "env": {
         "FINBOX_API_URL": "http://127.0.0.1:8100",
         "FINBOX_EMAIL": "your-email@example.com",
-        "FINBOX_PASSWORD": "YOUR_PASSWORD_HERE"
+        "FINBOX_PASSWORD": "YOUR_PASSWORD_HERE",
+        "FINBOX_MCP_ALLOW_POST": "false"
       }
     }
   }

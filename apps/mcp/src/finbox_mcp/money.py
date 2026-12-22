@@ -33,6 +33,14 @@ def parse_non_negative_money(value: Any, *, field_name: str = "金额") -> Decim
     return quantized
 
 
+def parse_positive_money(value: Any, *, field_name: str = "金额") -> Decimal:
+    """将字符串或整数金额解析为严格大于 0 的 Decimal（两位小数），拒绝 float/bool/<=0。"""
+    dec = parse_non_negative_money(value, field_name=field_name)
+    if dec <= ZERO:
+        raise ValueError(f"{field_name}必须大于 0：{value!r}")
+    return dec
+
+
 def format_money(value: Decimal) -> str:
     return f"{value.quantize(_CENT, rounding=ROUND_HALF_UP):.2f}"
 
