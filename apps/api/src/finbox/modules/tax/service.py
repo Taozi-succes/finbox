@@ -34,6 +34,7 @@ from finbox.models.tax import (
     CityTier,
     StampDutyEntry,
     TaxFiling,
+    TaxFilingChecklist,
     TaxFilingStatus,
     TaxFilingType,
     TaxHealthScan,
@@ -76,6 +77,7 @@ from finbox.modules.tax.schemas import (
     CitCalculateRequest,
     CreateCitAdjustmentRequest,
     CreateStampDutyEntryRequest,
+    ETaxCopyRow,
     GenerateStampDutyVoucherRequest,
     GenerateTaxVouchersRequest,
     MarkTaxFilingFiledRequest,
@@ -84,12 +86,15 @@ from finbox.modules.tax.schemas import (
     TaxCalendarItem,
     TaxCalendarResponse,
     TaxFilingDetailResponse,
+    TaxFilingGuideItem,
+    TaxFilingGuideResponse,
     TaxFilingSummaryItem,
     TaxHealthFinding,
     TaxHealthScanDetailResponse,
     TaxHealthScanSummaryItem,
     TaxVoucherSourceSummary,
     UpdateBookTaxProfileRequest,
+    UpdateTaxChecklistRequest,
     VatCalculateRequest,
 )
 from finbox.seeds.loader import load_tax_policies
@@ -2053,3 +2058,758 @@ async def get_tax_voucher_source_summary(
         )
 
     raise NotFoundAppError("未找到关联税务源单记录", error_code="TAX_SOURCE_NOT_FOUND")
+
+
+# ---------------- 报税待办清单与电子税局栏次照抄表 ----------------
+
+
+async def _preview_vat_calc(
+    db: AsyncSession, *, book: Book, profile: BookTaxProfile, period_key: str
+) -> tuple[Decimal, list[dict[str, Any]], dict[str, Any]]:
+    """只读计算指定期间增值税及附加税费申报栏次（不写入 TaxFiling）。"""
+    period_start, period_end, _tax_year, freq = parse_period_key(period_key)
+    ref_date = month_last_day(period_end)
+    vat_small_rules = await _load_active_policy(
+        db, policy_code="VAT_SMALL_SCALE", ref_date=ref_date
+    )
+    surtax_rules = await _load_active_policy(db, policy_code="SURTAXES", ref_date=ref_date)
+
+    invs = (
+        await db.execute(
+            select(Invoice).where(
+                Invoice.book_id == book.id,
+                Invoice.period >= period_start,
+                Invoice.period <= period_end,
+                Invoice.status != InvoiceStatus.VOIDED.value,
+            )
+        )
+    ).scalars().all()
+    special_types = {InvoiceType.VAT_SPECIAL.value, InvoiceType.DIGITAL_SPECIAL.value}
+    inv_spec_sales = sum(
+        (
+            to_money(i.amount_excl_tax)
+            for i in invs
+            if i.direction == InvoiceDirection.OUTPUT.value and i.invoice_type in special_types
+        ),
+        ZERO_MONEY,
+    )
+    inv_norm_sales = sum(
+        (
+            to_money(i.amount_excl_tax)
+            for i in invs
+            if i.direction == InvoiceDirection.OUTPUT.value and i.invoice_type not in special_types
+        ),
+        ZERO_MONEY,
+    )
+    inv_out_tax = sum(
+        (
+            to_money(i.tax_amount)
+            for i in invs
+            if i.direction == InvoiceDirection.OUTPUT.value
+        ),
+        ZERO_MONEY,
+    )
+    inv_in_spec_tax = sum(
+        (
+            to_money(i.tax_amount)
+            for i in invs
+            if i.direction == InvoiceDirection.INPUT.value and i.invoice_type in special_types
+        ),
+        ZERO_MONEY,
+    )
+
+    std_accts = _std_accounts(book.accounting_standard)
+    rev_codes = std_accts["rev_codes"].split(",")
+    book_rev = await _sum_posted_net_by_codes(
+        db,
+        book_id=book.id,
+        codes=rev_codes,
+        period_start=period_start,
+        period_end=period_end,
+        credit_normal=True,
+    )
+    uninvoiced_auto = max(ZERO_MONEY, book_rev - (inv_spec_sales + inv_norm_sales))
+    ledger_out_vat = await _sum_posted_net_by_codes(
+        db, book_id=book.id, codes=["22210105"],
+        period_start=period_start, period_end=period_end, credit_normal=True,
+    )
+    ledger_in_vat = await _sum_posted_net_by_codes(
+        db, book_id=book.id, codes=["22210101"],
+        period_start=period_start, period_end=period_end, credit_normal=False,
+    )
+    ledger_trans_out = await _sum_posted_net_by_codes(
+        db, book_id=book.id, codes=["22210107"],
+        period_start=period_start, period_end=period_end, credit_normal=True,
+    )
+    ledger_simp_vat = await _sum_posted_net_by_codes(
+        db, book_id=book.id, codes=["222115"],
+        period_start=period_start, period_end=period_end, credit_normal=True,
+    )
+    ledger_vat_red = await _sum_posted_net_by_codes(
+        db, book_id=book.id, codes=["22210103"],
+        period_start=period_start, period_end=period_end, credit_normal=False,
+    )
+    ledger_vat_pre = await _sum_posted_net_by_codes(
+        db, book_id=book.id, codes=["22210102"],
+        period_start=period_start, period_end=period_end, credit_normal=False,
+    )
+    prev_key = previous_period_key(period_key)
+    prev_filing = (
+        await db.execute(
+            select(TaxFiling).where(
+                TaxFiling.book_id == book.id,
+                TaxFiling.tax_type == TaxFilingType.VAT_SURTAX.value,
+                TaxFiling.period_key == prev_key,
+            )
+        )
+    ).scalar_one_or_none()
+    if prev_filing is not None:
+        auto_prior_cf = to_money(prev_filing.credit_carryforward)
+    else:
+        auto_prior_cf = await _load_vat_leaf_net_debit_ending(
+            db, book_id=book.id, before_period=period_start
+        )
+
+    calc = calculate_vat_and_surtax(
+        taxpayer_type=book.taxpayer_type,
+        filing_frequency=freq,
+        city_tier=profile.city_tier,
+        use_preferential_vat_rate=profile.use_preferential_vat_rate,
+        surtax_reduction_eligible=profile.surtax_reduction_eligible,
+        special_invoice_sales=inv_spec_sales,
+        normal_invoice_sales=inv_norm_sales,
+        uninvoiced_sales=uninvoiced_auto,
+        output_vat=ledger_out_vat if ledger_out_vat > ZERO_MONEY else inv_out_tax,
+        input_vat=ledger_in_vat if ledger_in_vat > ZERO_MONEY else inv_in_spec_tax,
+        input_tax_transfer_out=max(ZERO_MONEY, ledger_trans_out),
+        simplified_vat=max(ZERO_MONEY, ledger_simp_vat),
+        prior_credit_carryforward=auto_prior_cf,
+        vat_tax_reduction=max(ZERO_MONEY, ledger_vat_red),
+        vat_prepaid=max(ZERO_MONEY, ledger_vat_pre),
+        vat_small_rules=vat_small_rules,
+        surtax_rules=surtax_rules,
+    )
+    return (
+        calc.total_tax_due,
+        list(calc.breakdown.get("declaration_rows", [])),
+        calc.breakdown,
+    )
+
+
+async def _preview_cit_calc(
+    db: AsyncSession, *, book: Book, profile: BookTaxProfile, period_key: str
+) -> tuple[Decimal, list[dict[str, Any]], dict[str, Any]]:
+    """只读计算指定期间企业所得税预缴（A 类）申报栏次（不写入 TaxFiling）。"""
+    period_start, period_end, tax_year, _freq = parse_period_key(period_key)
+    ref_date = month_last_day(period_end)
+    cit_rules = await _load_active_policy(db, policy_code="CIT_CORPORATE", ref_date=ref_date)
+
+    inc_stmt = await generate_income_statement(
+        db, book=book, period=period_end, period_type="YTD"
+    )
+    is_by_line = {ln.line_no: to_money(ln.ytd_amount) for ln in inc_stmt.lines}
+    auto_rev = is_by_line.get(1, ZERO_MONEY)
+    auto_cost = is_by_line.get(2, ZERO_MONEY)
+    auto_profit = is_by_line.get(30, ZERO_MONEY)
+
+    bs = await generate_balance_sheet(db, book=book, period=period_end)
+    auto_assets = (
+        to_money(profile.total_assets_override)
+        if profile.total_assets_override is not None
+        else to_money(bs.assets_ending_total)
+    )
+    active_emp_cnt = int(
+        (
+            await db.execute(
+                select(func.count(Employee.id)).where(
+                    Employee.book_id == book.id,
+                    Employee.status == EmployeeStatus.ACTIVE.value,
+                )
+            )
+        ).scalar_one()
+    )
+    auto_emp = (
+        profile.employee_count_override
+        if profile.employee_count_override is not None
+        else active_emp_cnt
+    )
+    all_year_adjs = (
+        await db.execute(
+            select(CitAdjustment).where(
+                CitAdjustment.book_id == book.id,
+                CitAdjustment.tax_year == tax_year,
+            )
+        )
+    ).scalars().all()
+    adjs = [a for a in all_year_adjs if parse_period_key(a.period_key)[1] <= period_end]
+    add_b = sum(
+        (to_money(a.adjustment_amount) for a in adjs if a.category == "ADD_BACK"), ZERO_MONEY
+    )
+    ded = sum(
+        (to_money(a.adjustment_amount) for a in adjs if a.category == "DEDUCTION"), ZERO_MONEY
+    )
+    loss_c = sum(
+        (to_money(a.adjustment_amount) for a in adjs if a.category == "LOSS_CARRYFORWARD"),
+        ZERO_MONEY,
+    )
+    prior_filings = (
+        await db.execute(
+            select(TaxFiling).where(
+                TaxFiling.book_id == book.id,
+                TaxFiling.tax_type == TaxFilingType.CIT_PREPAY.value,
+                TaxFiling.tax_year == tax_year,
+                TaxFiling.period_end < period_start,
+                TaxFiling.status.in_(
+                    [TaxFilingStatus.CONFIRMED.value, TaxFilingStatus.FILED.value]
+                ),
+            )
+        )
+    ).scalars().all()
+    auto_prior_paid = sum((to_money(pf.total_tax_due) for pf in prior_filings), ZERO_MONEY)
+
+    calc = calculate_cit_prepayment(
+        cit_rate_mode=profile.cit_rate_mode,
+        ytd_revenue=auto_rev,
+        ytd_cost=auto_cost,
+        ytd_book_profit=auto_profit,
+        total_add_back=add_b,
+        total_deduction=ded,
+        total_loss_carryforward=loss_c,
+        ytd_prior_prepaid=auto_prior_paid,
+        employee_count=auto_emp,
+        total_assets=auto_assets,
+        cit_rules=cit_rules,
+    )
+    return (
+        calc.total_tax_due,
+        list(calc.breakdown.get("declaration_rows", [])),
+        calc.breakdown,
+    )
+
+
+def _find_bs_line(bs_lines: list[Any], keyword: str) -> tuple[str, str]:
+    for ln in bs_lines:
+        if ln.label == keyword:
+            return str(ln.line_no), ln.ending_amount
+    for ln in bs_lines:
+        if keyword in ln.label:
+            return str(ln.line_no), ln.ending_amount
+    return "", "0.00"
+
+
+def _find_bs_amount(bs_lines: list[Any], keyword: str) -> str:
+    return _find_bs_line(bs_lines, keyword)[1]
+
+
+async def get_tax_filing_guide(
+    db: AsyncSession, *, book: Book, period: str | None = None
+) -> TaxFilingGuideResponse:
+    raw_period = (period or book.current_period).strip()
+    _, target_period, year, _ = parse_period_key(raw_period)
+    month = int(target_period[5:7])
+    quarter = (month - 1) // 3 + 1
+    quarter_key = f"{year:04d}-Q{quarter}"
+    is_quarter_end = month in (3, 6, 9, 12)
+    due_day = compute_due_date(target_period)
+    ref_day = date.today()
+    days_remaining = (due_day - ref_day).days
+
+    profile = await get_or_create_profile_model(db, book=book)
+    checklist_rows = (
+        await db.execute(
+            select(TaxFilingChecklist).where(
+                TaxFilingChecklist.book_id == book.id,
+                TaxFilingChecklist.period == target_period,
+            )
+        )
+    ).scalars().all()
+    ck_map = {c.item_code: c for c in checklist_rows}
+
+    def _ck(code: str) -> tuple[bool, bool, str, str, datetime | None]:
+        row = ck_map.get(code)
+        if row is None:
+            return False, False, "", "", None
+        return row.is_completed, row.is_zero_filing, row.receipt_no, row.note, row.completed_at
+
+    items: list[TaxFilingGuideItem] = []
+
+    # 1. 个税扣缴端全员全额申报（每月必报，无工资时零申报）
+    pr = (
+        await db.execute(
+            select(PayrollRun).where(
+                PayrollRun.book_id == book.id, PayrollRun.period == target_period
+            )
+        )
+    ).scalar_one_or_none()
+    iit_gross = to_money(pr.total_gross_pay) if pr else ZERO_MONEY
+    iit_due = to_money(pr.total_iit) if pr else ZERO_MONEY
+    iit_emp = int(pr.employee_count) if pr else 0
+    iit_zero = iit_gross == ZERO_MONEY and iit_due == ZERO_MONEY
+    c_done, c_zero, c_rcpt, c_note, c_at = _ck("IIT_MONTHLY")
+    iit_personal_ded = (
+        to_money(pr.total_personal_social_security) + to_money(pr.total_personal_housing_fund)
+        if pr
+        else ZERO_MONEY
+    )
+    iit_rows = [
+        ETaxCopyRow(
+            row_no="1", label="申报人数", value=str(iit_emp), hint="无发薪可填 0 人零申报"
+        ),
+        ETaxCopyRow(
+            row_no="2", label="收入总额（元）", value=_fmt(iit_gross), hint="税前应发工资合计"
+        ),
+        ETaxCopyRow(
+            row_no="3",
+            label="三险一金个人扣除（元）",
+            value=_fmt(iit_personal_ded),
+            hint="个人社保 + 公积金",
+        ),
+        ETaxCopyRow(
+            row_no="4",
+            label="专项附加扣除（元）",
+            value=_fmt(to_money(pr.total_special_additional_deduction) if pr else ZERO_MONEY),
+            hint="子女教育/租房/房贷等",
+        ),
+        ETaxCopyRow(
+            row_no="5",
+            label="应补（退）个税（元）",
+            value=_fmt(iit_due),
+            hint="扣缴端汇总实缴额",
+        ),
+    ]
+    items.append(
+        TaxFilingGuideItem(
+            item_code="IIT_MONTHLY",
+            title="个人所得税全员全额申报",
+            portal_name="自然人电子税务局扣缴端",
+            period_key=target_period,
+            due_date=due_day,
+            days_remaining=days_remaining,
+            is_required=True,
+            recommended_zero_filing=iit_zero,
+            estimated_tax_due=_fmt(iit_due),
+            is_completed=c_done,
+            is_zero_filing=c_zero or (c_done and iit_zero),
+            receipt_no=c_rcpt,
+            note=c_note,
+            completed_at=c_at,
+            step_guide=(
+                "打开扣缴端 → 综合所得申报 → 若无发薪，选“正常工资薪金所得”零申报直接发送。"
+                if iit_zero
+                else "在薪酬个税页导出扣缴端 Excel → 导入扣缴端 → 算税并发送申报。"
+            ),
+            copy_rows=iit_rows,
+        )
+    )
+
+    # 2. 增值税及附加税费
+    vat_freq = book.vat_filing_frequency
+    vat_required = vat_freq == "MONTHLY" or book.taxpayer_type == "GENERAL" or is_quarter_end
+    if vat_required:
+        vat_key = (
+            target_period
+            if (vat_freq == "MONTHLY" or book.taxpayer_type == "GENERAL")
+            else quarter_key
+        )
+        saved_vat = (
+            await db.execute(
+                select(TaxFiling).where(
+                    TaxFiling.book_id == book.id,
+                    TaxFiling.tax_type == TaxFilingType.VAT_SURTAX.value,
+                    TaxFiling.period_key == vat_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if saved_vat is not None:
+            vat_due = to_money(saved_vat.total_tax_due)
+            vat_base = to_money(saved_vat.taxable_base)
+            vat_raw_rows = list((saved_vat.calc_breakdown or {}).get("declaration_rows", []))
+            vat_bd = saved_vat.calc_breakdown or {}
+        else:
+            vat_due, vat_raw_rows, vat_bd = await _preview_vat_calc(
+                db, book=book, profile=profile, period_key=vat_key
+            )
+            vat_base = to_money(vat_bd.get("total_sales", "0.00"))
+        vat_zero = vat_base == ZERO_MONEY and vat_due == ZERO_MONEY
+        c_done, c_zero, c_rcpt, c_note, c_at = _ck("VAT_PERIOD")
+        if saved_vat is not None and saved_vat.status == TaxFilingStatus.FILED.value and not c_done:
+            c_done = True
+            c_rcpt = c_rcpt or saved_vat.filed_receipt_no
+        vat_copy = [
+            ETaxCopyRow(
+                row_no=str(r.get("row_no", "")),
+                label=str(r.get("item", "")),
+                value=str(r.get("amount", "0.00")),
+                hint=str(r.get("hint", "")),
+            )
+            for r in vat_raw_rows
+        ]
+        surtax_amt = to_money(vat_bd.get("surtax_payable", "0.00"))
+        vat_copy.append(
+            ETaxCopyRow(
+                row_no="附表",
+                label="附加税费合计（城建+教育+地方教育）",
+                value=_fmt(surtax_amt),
+                hint="免征额内为 0.00，超额自动减半",
+            )
+        )
+        items.append(
+            TaxFilingGuideItem(
+                item_code="VAT_PERIOD",
+                title="增值税及附加税费申报",
+                portal_name="电子税务局",
+                period_key=vat_key,
+                due_date=due_day,
+                days_remaining=days_remaining,
+                is_required=True,
+                recommended_zero_filing=vat_zero,
+                estimated_tax_due=_fmt(vat_due),
+                is_completed=c_done,
+                is_zero_filing=c_zero or (c_done and vat_zero),
+                receipt_no=c_rcpt,
+                note=c_note,
+                completed_at=c_at,
+                step_guide=(
+                    "登录电子税务局 → 我要办税 → 税费申报及缴纳 → "
+                    "增值税及附加税费申报，按栏次核对为 0 后提交。"
+                    if vat_zero
+                    else "按下方栏次逐行录入电子税务局，提交前核对合计应缴金额。"
+                ),
+                copy_rows=vat_copy,
+            )
+        )
+
+    # 3. 企业所得税月/季预缴（A 类）
+    cit_freq = profile.cit_filing_frequency
+    cit_required = cit_freq == "MONTHLY" or is_quarter_end
+    if cit_required:
+        cit_key = target_period if cit_freq == "MONTHLY" else quarter_key
+        saved_cit = (
+            await db.execute(
+                select(TaxFiling).where(
+                    TaxFiling.book_id == book.id,
+                    TaxFiling.tax_type == TaxFilingType.CIT_PREPAY.value,
+                    TaxFiling.period_key == cit_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if saved_cit is not None:
+            cit_due = to_money(saved_cit.total_tax_due)
+            cit_raw_rows = list((saved_cit.calc_breakdown or {}).get("declaration_rows", []))
+        else:
+            cit_due, cit_raw_rows, _cit_bd = await _preview_cit_calc(
+                db, book=book, profile=profile, period_key=cit_key
+            )
+        cit_zero = cit_due == ZERO_MONEY and all(
+            to_money(str(r.get("amount", "0.00"))) == ZERO_MONEY
+            for r in cit_raw_rows
+            if str(r.get("row_no", "")) in ("1", "3", "10")
+        )
+        c_done, c_zero, c_rcpt, c_note, c_at = _ck("CIT_PERIOD")
+        if saved_cit is not None and saved_cit.status == TaxFilingStatus.FILED.value and not c_done:
+            c_done = True
+            c_rcpt = c_rcpt or saved_cit.filed_receipt_no
+        cit_copy = [
+            ETaxCopyRow(
+                row_no=str(r.get("row_no", "")),
+                label=str(r.get("item", "")),
+                value=str(r.get("amount", "0.00")),
+                hint=str(r.get("hint", "")),
+            )
+            for r in cit_raw_rows
+        ]
+        items.append(
+            TaxFilingGuideItem(
+                item_code="CIT_PERIOD",
+                title="企业所得税月/季预缴申报（A 类）",
+                portal_name="电子税务局",
+                period_key=cit_key,
+                due_date=due_day,
+                days_remaining=days_remaining,
+                is_required=True,
+                recommended_zero_filing=cit_zero,
+                estimated_tax_due=_fmt(cit_due),
+                is_completed=c_done,
+                is_zero_filing=c_zero or (c_done and cit_zero),
+                receipt_no=c_rcpt,
+                note=c_note,
+                completed_at=c_at,
+                step_guide=(
+                    "登录电子税务局 → 企业所得税 A 类预缴，确认从业人数与资产总额后按 0 提交。"
+                    if cit_zero
+                    else "按本年累计数填报 A 类预缴表，核对小微减免额后提交。"
+                ),
+                copy_rows=cit_copy,
+            )
+        )
+
+    # 4. 财务报表报送（资产负债表 + 利润表）
+    bs = await generate_balance_sheet(db, book=book, period=target_period)
+    inc = await generate_income_statement(db, book=book, period=target_period, period_type="YTD")
+    inc_by_line = {ln.line_no: ln for ln in inc.lines}
+    net_profit_ytd = (
+        inc_by_line[32].ytd_amount
+        if 32 in inc_by_line
+        else (inc_by_line[30].ytd_amount if 30 in inc_by_line else "0.00")
+    )
+    rev_ytd = inc_by_line[1].ytd_amount if 1 in inc_by_line else "0.00"
+    admin_exp_ytd = inc_by_line[5].ytd_amount if 5 in inc_by_line else "0.00"
+    if is_quarter_end or book.taxpayer_type == "GENERAL":
+        c_done, c_zero, c_rcpt, c_note, c_at = _ck("FIN_STATEMENTS")
+        bs_cash_no, bs_cash_val = _find_bs_line(bs.assets_lines, "货币资金")
+        bs_ar_no, bs_ar_val = _find_bs_line(bs.assets_lines, "应收账款")
+        bs_oar_no, bs_oar_val = _find_bs_line(bs.assets_lines, "其他应收款")
+        bs_ap_no, bs_ap_val = _find_bs_line(bs.liabilities_equity_lines, "应付账款")
+        bs_oap_no, bs_oap_val = _find_bs_line(bs.liabilities_equity_lines, "其他应付款")
+        fin_rows = [
+            ETaxCopyRow(
+                row_no=f"BS-{bs_cash_no or '1'}",
+                label="货币资金",
+                value=bs_cash_val,
+            ),
+            ETaxCopyRow(
+                row_no=f"BS-{bs_ar_no or '4'}",
+                label="应收账款",
+                value=bs_ar_val,
+            ),
+            ETaxCopyRow(
+                row_no=f"BS-{bs_oar_no or '8'}",
+                label="其他应收款（含股东借款）",
+                value=bs_oar_val,
+            ),
+            ETaxCopyRow(row_no="BS-合计", label="资产总计", value=bs.assets_ending_total),
+            ETaxCopyRow(
+                row_no=f"BS-{bs_ap_no or '33'}",
+                label="应付账款",
+                value=bs_ap_val,
+            ),
+            ETaxCopyRow(
+                row_no=f"BS-{bs_oap_no or '39'}",
+                label="其他应付款（含股东垫付）",
+                value=bs_oap_val,
+            ),
+            ETaxCopyRow(
+                row_no="BS-权益合计",
+                label="负债和所有者权益总计",
+                value=bs.liabilities_equity_ending_total,
+            ),
+            ETaxCopyRow(row_no="IS-1", label="营业收入（本年累计）", value=rev_ytd),
+            ETaxCopyRow(row_no="IS-5", label="管理费用（本年累计）", value=admin_exp_ytd),
+            ETaxCopyRow(row_no="IS-32", label="净利润（本年累计）", value=net_profit_ytd),
+        ]
+        items.append(
+            TaxFilingGuideItem(
+                item_code="FIN_STATEMENTS",
+                title="财务报表报送（资产负债表 + 利润表）",
+                portal_name="电子税务局",
+                period_key=quarter_key if book.taxpayer_type == "SMALL_SCALE" else target_period,
+                due_date=due_day,
+                days_remaining=days_remaining,
+                is_required=True,
+                recommended_zero_filing=False,
+                estimated_tax_due="0.00",
+                is_completed=c_done,
+                is_zero_filing=c_zero,
+                receipt_no=c_rcpt,
+                note=c_note,
+                completed_at=c_at,
+                step_guide=(
+                    "建议先在财务报表页核对勾稽 0.00 误差，"
+                    "再照抄核心栏次完成电子税务局财务报表报送。"
+                ),
+                copy_rows=fin_rows,
+            )
+        )
+
+    # 5. 印花税及财产行为税（按季申报）
+    if is_quarter_end:
+        q_start = f"{year:04d}-{(quarter - 1) * 3 + 1:02d}"
+        q_end = f"{year:04d}-{quarter * 3:02d}"
+        duty_rows = (
+            await db.execute(
+                select(StampDutyEntry).where(
+                    StampDutyEntry.book_id == book.id,
+                    StampDutyEntry.period >= q_start,
+                    StampDutyEntry.period <= q_end,
+                )
+            )
+        ).scalars().all()
+        duty_base = sum((to_money(d.taxable_amount) for d in duty_rows), ZERO_MONEY)
+        duty_due = sum((to_money(d.net_tax) for d in duty_rows), ZERO_MONEY)
+        duty_zero = duty_due == ZERO_MONEY and duty_base == ZERO_MONEY
+        c_done, c_zero, c_rcpt, c_note, c_at = _ck("STAMP_DUTY")
+        items.append(
+            TaxFilingGuideItem(
+                item_code="STAMP_DUTY",
+                title="印花税及财产行为税申报",
+                portal_name="电子税务局",
+                period_key=quarter_key,
+                due_date=due_day,
+                days_remaining=days_remaining,
+                is_required=True,
+                recommended_zero_filing=duty_zero,
+                estimated_tax_due=_fmt(duty_due),
+                is_completed=c_done,
+                is_zero_filing=c_zero or (c_done and duty_zero),
+                receipt_no=c_rcpt,
+                note=c_note,
+                completed_at=c_at,
+                step_guide=(
+                    "若本季未签订应税合同且未增加实收资本，进入财产和行为税税源采集进行零申报即可。"
+                    if duty_zero
+                    else "按本季印花税台账核对税目及六税两费减半额后提交申报。"
+                ),
+                copy_rows=[
+                    ETaxCopyRow(row_no="1", label="应税合同/账簿计税金额", value=_fmt(duty_base)),
+                    ETaxCopyRow(row_no="2", label="本期应纳印花税（减免后）", value=_fmt(duty_due)),
+                ],
+            )
+        )
+
+    # 6. 季节性年度合规提醒（12月及次年1–6月）
+    if month == 12 or month <= 6:
+        report_year = year if month == 12 else year - 1
+        aic_due = date(report_year + 1, 6, 30)
+        cit_annual_due = date(report_year + 1, 5, 31)
+        c_done, c_zero, c_rcpt, c_note, c_at = _ck("ANNUAL_AIC_REPORT")
+        items.append(
+            TaxFilingGuideItem(
+                item_code="ANNUAL_AIC_REPORT",
+                title=f"{report_year} 年度工商年报（公示系统）",
+                portal_name="国家企业信用信息公示系统",
+                period_key=f"{report_year:04d}",
+                due_date=aic_due,
+                days_remaining=(aic_due - ref_day).days,
+                is_required=False,
+                recommended_zero_filing=False,
+                estimated_tax_due="0.00",
+                is_completed=c_done,
+                is_zero_filing=c_zero,
+                receipt_no=c_rcpt,
+                note=c_note,
+                completed_at=c_at,
+                step_guide=(
+                    f"每年 1 月 1 日至 6 月 30 日报送上一年度（{report_year}）企业年报，"
+                    "避免列入经营异常名录。"
+                ),
+                copy_rows=[
+                    ETaxCopyRow(row_no="1", label="资产总额", value=bs.assets_ending_total),
+                    ETaxCopyRow(
+                        row_no="2",
+                        label="负债总额",
+                        value=_find_bs_amount(bs.liabilities_equity_lines, "负债合计"),
+                    ),
+                    ETaxCopyRow(
+                        row_no="3",
+                        label="所有者权益合计",
+                        value=_find_bs_amount(bs.liabilities_equity_lines, "所有者权益合计"),
+                    ),
+                    ETaxCopyRow(row_no="4", label="营业总收入", value=rev_ytd),
+                    ETaxCopyRow(row_no="5", label="净利润", value=net_profit_ytd),
+                ],
+            )
+        )
+        c_done, c_zero, c_rcpt, c_note, c_at = _ck("ANNUAL_CIT_RECON")
+        items.append(
+            TaxFilingGuideItem(
+                item_code="ANNUAL_CIT_RECON",
+                title=f"{report_year} 年度企业所得税汇算清缴",
+                portal_name="电子税务局",
+                period_key=f"{report_year:04d}",
+                due_date=cit_annual_due,
+                days_remaining=(cit_annual_due - ref_day).days,
+                is_required=False,
+                recommended_zero_filing=False,
+                estimated_tax_due="0.00",
+                is_completed=c_done,
+                is_zero_filing=c_zero,
+                receipt_no=c_rcpt,
+                note=c_note,
+                completed_at=c_at,
+                step_guide=(
+                    f"于 {report_year + 1} 年 5 月 31 日前完成年度汇算清缴"
+                    "（含纳税调增/调减项与小微资质确认）。"
+                ),
+                copy_rows=[],
+            )
+        )
+
+    req_items = [it for it in items if it.is_required]
+    completed_count = sum(1 for it in req_items if it.is_completed)
+    est_total = sum((to_money(it.estimated_tax_due) for it in req_items), ZERO_MONEY)
+    all_zero = est_total == ZERO_MONEY and all(
+        it.recommended_zero_filing for it in req_items if it.item_code != "FIN_STATEMENTS"
+    )
+
+    return TaxFilingGuideResponse(
+        period=target_period,
+        quarter_key=quarter_key,
+        due_date=due_day,
+        days_remaining=days_remaining,
+        taxpayer_type=book.taxpayer_type,
+        accounting_standard=book.accounting_standard,
+        completed_count=completed_count,
+        total_required_count=len(req_items),
+        all_zero_recommended=all_zero,
+        estimated_total_tax=_fmt(est_total),
+        items=items,
+    )
+
+
+async def upsert_tax_checklist_item(
+    db: AsyncSession,
+    *,
+    book: Book,
+    actor_user_id: uuid.UUID,
+    payload: UpdateTaxChecklistRequest,
+    ip_address: str | None = None,
+) -> TaxFilingGuideResponse:
+    row = (
+        await db.execute(
+            select(TaxFilingChecklist).where(
+                TaxFilingChecklist.book_id == book.id,
+                TaxFilingChecklist.period == payload.period,
+                TaxFilingChecklist.item_code == payload.item_code,
+            )
+        )
+    ).scalar_one_or_none()
+    now_dt = datetime.now(UTC)
+    if row is None:
+        row = TaxFilingChecklist(
+            tenant_id=book.tenant_id,
+            book_id=book.id,
+            period=payload.period,
+            item_code=payload.item_code,
+            is_completed=payload.is_completed,
+            is_zero_filing=payload.is_zero_filing,
+            receipt_no=payload.receipt_no.strip(),
+            note=payload.note.strip(),
+            completed_at=now_dt if payload.is_completed else None,
+            completed_by=actor_user_id if payload.is_completed else None,
+        )
+        db.add(row)
+    else:
+        row.is_completed = payload.is_completed
+        row.is_zero_filing = payload.is_zero_filing
+        row.receipt_no = payload.receipt_no.strip()
+        row.note = payload.note.strip()
+        row.completed_at = now_dt if payload.is_completed else None
+        row.completed_by = actor_user_id if payload.is_completed else None
+    await db.flush()
+    await record_audit(
+        db,
+        tenant_id=book.tenant_id,
+        book_id=book.id,
+        actor_user_id=actor_user_id,
+        action="TAX_CHECKLIST_UPDATED",
+        entity_type="TAX_FILING_CHECKLIST",
+        entity_id=row.id,
+        after_data={
+            "period": payload.period,
+            "item_code": payload.item_code,
+            "is_completed": payload.is_completed,
+            "receipt_no": row.receipt_no,
+        },
+        ip_address=ip_address,
+    )
+    return await get_tax_filing_guide(db, book=book, period=payload.period)

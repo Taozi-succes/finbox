@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { TaxFilingGuideTab } from "@/components/TaxFilingGuideTab";
 import { useToast } from "@/components/ToastProvider";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
 import { NoBookEmptyState, PageHeader, StatStrip } from "@/components/UiPrimitives";
@@ -100,7 +101,7 @@ export default function TaxCenterPage() {
   const canChief = role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT";
   const hasHealthScan = Boolean(tenant?.features?.includes("TAX_HEALTH_SCAN"));
 
-  const [tab, setTab] = useState<"vat" | "cit" | "stamp" | "health" | "calendar">("vat");
+  const [tab, setTab] = useState<"vat" | "cit" | "stamp" | "health" | "calendar" | "guide">("vat");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -859,7 +860,7 @@ export default function TaxCenterPage() {
 
         {error && <Alert tone="danger">{error}</Alert>}
 
-        {/* 5 页签切换 */}
+        {/* 页签切换 */}
         <SegmentedControl
           value={tab}
           options={[
@@ -868,6 +869,7 @@ export default function TaxCenterPage() {
             { value: "stamp", label: "印花税与财产行为税" },
             { value: "health", label: "税务风控体检" },
             { value: "calendar", label: "征期日历与税规配置" },
+            { value: "guide", label: "报税清单与填表" },
           ]}
           onChange={setTab}
         />
@@ -1813,6 +1815,15 @@ export default function TaxCenterPage() {
               )}
             </div>
           </div>
+        )}
+
+        {/* 页签 6：报税清单与电子税局栏次照抄表 */}
+        {tab === "guide" && bookId && (
+          <TaxFilingGuideTab
+            bookId={bookId}
+            defaultPeriod={activeBook.current_period}
+            canEdit={canEdit}
+          />
         )}
       </div>
       )}

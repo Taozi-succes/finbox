@@ -554,6 +554,46 @@ async def run_tax_health_scan(
     return await _run_with_client(_op)
 
 
+@mcp.tool()
+async def get_owner_ledger(
+    period: str = "",
+    tx_type: str = "",
+    book_id: str = "",
+) -> dict[str, Any]:
+    """查询一人公司股东往来与个人垫付报销台账（含 2241/1221 双向余额与年底风险提醒）。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        bid = await client.resolve_book_id(book_id)
+        return await client.request(
+            "GET",
+            f"/api/v1/books/{bid}/owner/transactions",
+            params={
+                "period": period.strip() or None,
+                "tx_type": tx_type.strip().upper() or None,
+            },
+        )
+
+    return await _run_with_client(_op)
+
+
+@mcp.tool()
+async def get_tax_filing_guide(
+    period: str = "",
+    book_id: str = "",
+) -> dict[str, Any]:
+    """查询月/季报税待办清单及电子税局栏次照抄表（含零申报建议与完成进度）。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        bid = await client.resolve_book_id(book_id)
+        return await client.request(
+            "GET",
+            f"/api/v1/books/{bid}/tax/filing-guide",
+            params={"period": period.strip() or None},
+        )
+
+    return await _run_with_client(_op)
+
+
 @mcp.prompt("finbox_opc_assistant")
 def finbox_opc_assistant() -> str:
     """一人公司 / 小微企业 FinBox 财税助手系统指令。"""

@@ -383,3 +383,26 @@ class TaxHealthScan(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class TaxFilingChecklist(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
+    """月/季报税待办与零申报完成留痕（支持回执编号记录）。"""
+
+    __tablename__ = "tax_filing_checklists"
+    __table_args__ = (
+        UniqueConstraint(
+            "book_id", "period", "item_code", name="uq_tax_checklists_book_period_item"
+        ),
+        Index("ix_tax_checklists_book_period", "book_id", "period"),
+    )
+
+    period: Mapped[str] = mapped_column(String(7), nullable=False)
+    item_code: Mapped[str] = mapped_column(String(48), nullable=False)
+    is_completed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_zero_filing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    receipt_no: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

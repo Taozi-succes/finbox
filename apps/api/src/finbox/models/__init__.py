@@ -54,6 +54,12 @@ from finbox.models.ledger import (
     VoucherSourceType,
     VoucherStatus,
 )
+from finbox.models.owner import (
+    OwnerPaymentChannel,
+    OwnerTransaction,
+    OwnerTxStatus,
+    OwnerTxType,
+)
 from finbox.models.payroll import (
     Employee,
     EmployeeStatus,
@@ -71,6 +77,7 @@ from finbox.models.tax import (
     PropertyTaxKind,
     StampDutyEntry,
     TaxFiling,
+    TaxFilingChecklist,
     TaxFilingStatus,
     TaxFilingType,
     TaxHealthScan,
@@ -131,6 +138,10 @@ __all__ = [
     "LockModule",
     "MemberRole",
     "NormalBalance",
+    "OwnerPaymentChannel",
+    "OwnerTransaction",
+    "OwnerTxStatus",
+    "OwnerTxType",
     "PayrollItem",
     "PayrollRun",
     "PayrollRunStatus",
@@ -141,6 +152,7 @@ __all__ = [
     "StampDutyEntry",
     "SystemLicense",
     "TaxFiling",
+    "TaxFilingChecklist",
     "TaxFilingStatus",
     "TaxFilingType",
     "TaxHealthScan",

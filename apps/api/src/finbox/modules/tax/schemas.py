@@ -349,3 +349,63 @@ class TaxVoucherSourceSummary(BaseModel):
     title: str
     subtitle: str
     period_key: str
+
+
+class ETaxCopyRow(BaseModel):
+    row_no: str
+    label: str
+    value: str
+    hint: str = ""
+
+
+class TaxFilingGuideItem(BaseModel):
+    item_code: str
+    title: str
+    portal_name: str
+    period_key: str
+    due_date: date
+    days_remaining: int
+    is_required: bool
+    recommended_zero_filing: bool
+    estimated_tax_due: str
+    is_completed: bool
+    is_zero_filing: bool
+    receipt_no: str
+    note: str
+    completed_at: datetime | None
+    step_guide: str
+    copy_rows: list[ETaxCopyRow]
+
+
+class TaxFilingGuideResponse(BaseModel):
+    period: str
+    quarter_key: str
+    due_date: date
+    days_remaining: int
+    taxpayer_type: str
+    accounting_standard: str
+    completed_count: int
+    total_required_count: int
+    all_zero_recommended: bool
+    estimated_total_tax: str
+    items: list[TaxFilingGuideItem]
+
+
+TaxChecklistItemCode = Literal[
+    "IIT_MONTHLY",
+    "VAT_PERIOD",
+    "CIT_PERIOD",
+    "FIN_STATEMENTS",
+    "STAMP_DUTY",
+    "ANNUAL_AIC_REPORT",
+    "ANNUAL_CIT_RECON",
+]
+
+
+class UpdateTaxChecklistRequest(BaseModel):
+    period: str = Field(..., pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
+    item_code: TaxChecklistItemCode
+    is_completed: bool
+    is_zero_filing: bool = False
+    receipt_no: str = Field(default="", max_length=64)
+    note: str = Field(default="", max_length=500)

@@ -1949,6 +1949,98 @@ export interface DashboardOverviewResponse {
   subscription: DashboardSubscriptionSummary;
 }
 
+export interface OwnerTransactionItem {
+  id: string;
+  tx_type:
+    | "ADVANCE_EXPENSE"
+    | "REIMBURSEMENT"
+    | "OWNER_LOAN_IN"
+    | "OWNER_LOAN_OUT"
+    | "OWNER_REPAY_IN";
+  tx_date: string;
+  period: string;
+  counterparty_name: string;
+  expense_account_code: string | null;
+  expense_account_name: string | null;
+  bank_account_code: string;
+  amount: string;
+  payment_channel:
+    | "PERSONAL_WECHAT"
+    | "PERSONAL_ALIPAY"
+    | "PERSONAL_CARD"
+    | "CORPORATE_BANK"
+    | "CASH";
+  has_invoice: boolean;
+  invoice_no: string;
+  summary: string;
+  status: "DRAFT" | "VOUCHERED";
+  voucher_id: string | null;
+  voucher_no_display: string | null;
+  created_at: string;
+}
+
+export interface OwnerSummaryMetrics {
+  company_owes_owner: string;
+  owner_owes_company: string;
+  net_balance: string;
+  total_advances: string;
+  total_reimbursements: string;
+  total_loans_in: string;
+  total_loans_out: string;
+  total_repays_in: string;
+  unvouchered_count: number;
+  missing_invoice_count: number;
+  year_end_dividend_risk: boolean;
+  risk_message: string;
+  ledger_2241_credit_balance: string;
+  ledger_1221_debit_balance: string;
+}
+
+export interface OwnerLedgerResponse {
+  summary: OwnerSummaryMetrics;
+  items: OwnerTransactionItem[];
+}
+
+export interface ETaxCopyRow {
+  row_no: string;
+  label: string;
+  value: string;
+  hint: string;
+}
+
+export interface TaxFilingGuideItem {
+  item_code: string;
+  title: string;
+  portal_name: string;
+  period_key: string;
+  due_date: string;
+  days_remaining: number;
+  is_required: boolean;
+  recommended_zero_filing: boolean;
+  estimated_tax_due: string;
+  is_completed: boolean;
+  is_zero_filing: boolean;
+  receipt_no: string;
+  note: string;
+  completed_at: string | null;
+  step_guide: string;
+  copy_rows: ETaxCopyRow[];
+}
+
+export interface TaxFilingGuideResponse {
+  period: string;
+  quarter_key: string;
+  due_date: string;
+  days_remaining: number;
+  taxpayer_type: string;
+  accounting_standard: string;
+  completed_count: number;
+  total_required_count: number;
+  all_zero_recommended: boolean;
+  estimated_total_tax: string;
+  items: TaxFilingGuideItem[];
+}
+
 export async function fetchReadyz(): Promise<{
   ok: boolean;
   reachable: boolean;

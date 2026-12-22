@@ -260,6 +260,8 @@ async def test_live_stdio_mcp_handshake_and_tool_listing() -> None:
         "get_tax_calendar",
         "calculate_tax_preview",
         "run_tax_health_scan",
+        "get_owner_ledger",
+        "get_tax_filing_guide",
     }
     params = StdioServerParameters(
         command=sys.executable,

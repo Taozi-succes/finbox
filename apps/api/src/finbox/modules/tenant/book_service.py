@@ -48,12 +48,14 @@ from finbox.models.ledger import (
     VoucherAttachment,
     VoucherLine,
 )
+from finbox.models.owner import OwnerTransaction
 from finbox.models.payroll import Employee, PayrollItem, PayrollRun
 from finbox.models.tax import (
     BookTaxProfile,
     CitAdjustment,
     StampDutyEntry,
     TaxFiling,
+    TaxFilingChecklist,
     TaxHealthScan,
     TaxPolicyVersion,
 )
@@ -919,7 +921,9 @@ async def purge_book_records(db: AsyncSession, book_id: uuid.UUID) -> list[str]:
             if k:
                 s3_keys.add(k)
 
-        # 1. 税务中心
+        # 1. 税务中心与股东往来
+        await db.execute(delete(TaxFilingChecklist).where(TaxFilingChecklist.book_id == book_id))
+        await db.execute(delete(OwnerTransaction).where(OwnerTransaction.book_id == book_id))
         await db.execute(delete(TaxHealthScan).where(TaxHealthScan.book_id == book_id))
         await db.execute(delete(StampDutyEntry).where(StampDutyEntry.book_id == book_id))
         await db.execute(delete(CitAdjustment).where(CitAdjustment.book_id == book_id))

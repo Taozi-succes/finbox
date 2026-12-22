@@ -26,12 +26,14 @@ from finbox.modules.tax.schemas import (
     StampDutyListResponse,
     TaxCalendarResponse,
     TaxFilingDetailResponse,
+    TaxFilingGuideResponse,
     TaxFilingSummaryItem,
     TaxHealthScanDetailResponse,
     TaxHealthScanRequest,
     TaxHealthScanSummaryItem,
     TaxVoucherSourceSummary,
     UpdateBookTaxProfileRequest,
+    UpdateTaxChecklistRequest,
     VatCalculateRequest,
 )
 from finbox.modules.tax.service import (
@@ -49,6 +51,7 @@ from finbox.modules.tax.service import (
     generate_tax_filing_vouchers,
     get_tax_calendar,
     get_tax_filing_detail,
+    get_tax_filing_guide,
     get_tax_health_scan,
     get_tax_profile,
     get_tax_voucher_source_summary,
@@ -59,6 +62,7 @@ from finbox.modules.tax.service import (
     mark_tax_filing_filed,
     reopen_tax_filing,
     update_tax_profile,
+    upsert_tax_checklist_item,
 )
 
 tax_router = APIRouter(prefix="/books/{book_id}", tags=["全税种核算与申报"])
@@ -730,3 +734,49 @@ async def get_tax_source_summary_route(
     assert ctx.book is not None
     ensure_feature(ctx.tenant, "TAX_PREP")
     return ok(await get_tax_voucher_source_summary(db, book=ctx.book, source_id=source_id))
+
+
+# ---------------- 报税待办清单与电子税局栏次照抄表 ----------------
+
+
+@tax_router.get(
+    "/tax/filing-guide",
+    response_model=ApiResponse[TaxFilingGuideResponse],
+    summary="查询月/季报税待办清单及电子税局栏次照抄数据",
+)
+async def get_tax_filing_guide_route(
+    period: str | None = Query(default=None),
+    ctx: AuthContext = Depends(get_book_context),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[TaxFilingGuideResponse]:
+    assert ctx.book is not None
+    ensure_feature(ctx.tenant, "TAX_PREP")
+    data = await get_tax_filing_guide(db, book=ctx.book, period=period)
+    await db.commit()
+    return ok(data)
+
+
+@tax_router.put(
+    "/tax/filing-guide/checklist",
+    response_model=ApiResponse[TaxFilingGuideResponse],
+    summary="更新报税待办清单完成状态与电子税局回执号",
+)
+async def update_tax_checklist_route(
+    payload: UpdateTaxChecklistRequest,
+    request: Request,
+    ctx: AuthContext = Depends(
+        require_book_roles("OWNER", "ADMIN", "CHIEF_ACCOUNTANT", "ACCOUNTANT")
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[TaxFilingGuideResponse]:
+    assert ctx.book is not None
+    ensure_feature(ctx.tenant, "TAX_PREP")
+    data = await upsert_tax_checklist_item(
+        db,
+        book=ctx.book,
+        actor_user_id=ctx.user.id,
+        payload=payload,
+        ip_address=_client_ip(request),
+    )
+    await db.commit()
+    return ok(data, message="报税待办状态已保存")

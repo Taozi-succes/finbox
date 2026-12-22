@@ -24,6 +24,7 @@ const NAV_ENTRIES = [
   { label: "财务报表", path: "/reports", keywords: "资产负债表 利润表 现金流量表 三大 三表" },
   { label: "数电票", path: "/invoices", keywords: "发票 解析中心 xml pdf ofd" },
   { label: "银行流水", path: "/banking", keywords: "网银 对账 调节表" },
+  { label: "股东往来", path: "/owner", keywords: "股东 垫付 报销 借款 公私往来 2241 1221" },
   { label: "固定资产", path: "/assets", keywords: "折旧 卡片 处置" },
   { label: "薪酬个税", path: "/payroll", keywords: "工资 社保 累计预扣" },
   { label: "税务申报", path: "/tax", keywords: "增值税 企税 印花税 风控" },

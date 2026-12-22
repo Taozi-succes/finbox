@@ -200,7 +200,12 @@ async def resolve_aux_for_account(
             return {aux_type: found.id}
 
         if auto_create_aux and (clean_name or norm_tax):
-            prefix = "CUST-" if aux_type == AuxType.CUSTOMER.value else "SUPP-"
+            prefix_map = {
+                AuxType.CUSTOMER.value: "CUST-",
+                AuxType.SUPPLIER.value: "SUPP-",
+                AuxType.EMPLOYEE.value: "EMP-",
+            }
+            prefix = prefix_map.get(aux_type, f"{aux_type[:4]}-")
             new_code = await _next_aux_code(db, book_id=book.id, aux_type=aux_type, prefix=prefix)
             created = AuxiliaryItem(
                 tenant_id=book.tenant_id,

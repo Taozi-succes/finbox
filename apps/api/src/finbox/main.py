@@ -20,6 +20,7 @@ from finbox.modules.banking.router import banking_router
 from finbox.modules.dashboard.router import dashboard_router
 from finbox.modules.invoice.router import invoice_router
 from finbox.modules.ledger.router import ledger_router
+from finbox.modules.owner.router import owner_router
 from finbox.modules.payroll.router import payroll_router
 from finbox.modules.report.router import report_router
 from finbox.modules.tax.router import tax_router
@@ -84,6 +85,7 @@ def create_app() -> FastAPI:
     app.include_router(tenants_router, prefix="/api/v1")
     app.include_router(books_router, prefix="/api/v1")
     app.include_router(ledger_router, prefix="/api/v1")
+    app.include_router(owner_router, prefix="/api/v1")
     app.include_router(report_router, prefix="/api/v1")
     app.include_router(invoice_router, prefix="/api/v1")
     app.include_router(banking_router, prefix="/api/v1")

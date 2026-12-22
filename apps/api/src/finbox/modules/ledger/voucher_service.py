@@ -46,6 +46,7 @@ from finbox.models.ledger import (
     VoucherSourceType,
     VoucherStatus,
 )
+from finbox.models.owner import OwnerTransaction, OwnerTxStatus
 from finbox.models.payroll import PayrollRun, PayrollRunStatus
 from finbox.models.tax import StampDutyEntry, TaxFiling
 from finbox.models.tenant import Tenant, User
@@ -1026,6 +1027,19 @@ async def delete_voucher_draft(
         ).scalars().all()
         for duty in linked_duties:
             duty.voucher_id = None
+
+    if voucher.source_type == VoucherSourceType.MANUAL.value and voucher.source_id is not None:
+        linked_owner_txns = (
+            await db.execute(
+                select(OwnerTransaction)
+                .where(OwnerTransaction.voucher_id == voucher.id)
+                .with_for_update()
+            )
+        ).scalars().all()
+        for otx in linked_owner_txns:
+            otx.voucher_id = None
+            if otx.status == OwnerTxStatus.VOUCHERED.value:
+                otx.status = OwnerTxStatus.DRAFT.value
 
     await db.delete(voucher)
     await db.flush()

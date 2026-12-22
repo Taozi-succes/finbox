@@ -34,6 +34,7 @@ import {
   Tags,
   UserCog,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -76,6 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/invoices", label: "数电票", icon: FileSpreadsheet },
       { href: "/banking", label: "银行流水", icon: Landmark },
+      { href: "/owner", label: "股东往来", icon: Wallet },
     ],
   },
   {
@@ -125,6 +127,7 @@ const FAVORITE_LABELS: Record<string, string> = {
   "/reports": "财务报表",
   "/invoices": "数电票",
   "/banking": "银行流水",
+  "/owner": "股东往来",
   "/assets": "固定资产",
   "/payroll": "薪酬个税",
   "/tax": "税务申报",

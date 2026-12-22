@@ -20,6 +20,7 @@ const FAVORITABLE_ROUTES = new Set<string>([
   "/reports",
   "/invoices",
   "/banking",
+  "/owner",
   "/assets",
   "/payroll",
   "/tax",
