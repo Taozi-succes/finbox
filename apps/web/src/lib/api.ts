@@ -73,6 +73,8 @@ export interface TenantSummary {
   max_members: number;
   storage_quota_mb: number;
   features: string[];
+  expires_at?: string | null;
+  subscription_expired?: boolean;
 }
 
 export interface MembershipSummary {
@@ -101,6 +103,36 @@ export interface MeResponse {
   memberships: MembershipSummary[];
 }
 
+export interface PlanCatalogItem {
+  plan: "FREE" | "STARTER" | "PRO" | "ENTERPRISE" | "ON_PREMISE";
+  display_name: string;
+  default_max_books: number;
+  default_max_members: number;
+  default_storage_quota_mb: number;
+  monthly_price_cny: string;
+  description: string;
+  features: string[];
+}
+
+export interface LicenseStatusSummary {
+  deployment_mode: string;
+  machine_fingerprint: string;
+  public_key_configured: boolean;
+  status: "VALID" | "EXPIRED" | "INVALID" | "NOT_CONFIGURED";
+  license_id: string | null;
+  licensee_name: string | null;
+  plan: string | null;
+  max_books: number | null;
+  max_members: number | null;
+  storage_quota_mb: number | null;
+  features: string[];
+  issued_at: string | null;
+  expires_at: string | null;
+  days_remaining: number | null;
+  hardware_fingerprint: string;
+  message: string;
+}
+
 export interface TenantDetail {
   id: string;
   name: string;
@@ -111,9 +143,15 @@ export interface TenantDetail {
   max_books: number;
   members_used: number;
   max_members: number;
+  storage_used_bytes: number;
+  storage_used_mb: string;
   storage_quota_mb: number;
   features: string[];
   expires_at: string | null;
+  subscription_expired: boolean;
+  days_until_expiry: number | null;
+  deployment_mode: string;
+  license_status: LicenseStatusSummary | null;
   created_at: string;
 }
 
@@ -1776,6 +1814,123 @@ export interface TaxVoucherSourceSummary {
   title: string;
   subtitle: string;
   period_key: string;
+}
+
+export interface DashboardKpis {
+  cash_balance: string;
+  month_revenue: string;
+  month_cost: string;
+  month_net_profit: string;
+  ytd_revenue: string;
+  ytd_cost: string;
+  ytd_net_profit: string;
+  ytd_gross_margin_pct: string;
+  ar_total: string;
+  ap_total: string;
+  ytd_total_tax: string;
+}
+
+export interface PnlTrendPoint {
+  period: string;
+  revenue: string;
+  cost: string;
+  expenses: string;
+  net_profit: string;
+}
+
+export interface CashFlowTrendPoint {
+  period: string;
+  inflow: string;
+  outflow: string;
+  net_flow: string;
+  ending_cash: string;
+}
+
+export interface AgingBucketItem {
+  bucket: string;
+  label: string;
+  amount: string;
+  ratio_pct: string;
+}
+
+export interface AgingCounterpartyRow {
+  counterparty_id: string;
+  counterparty_name: string;
+  total: string;
+  days_0_30: string;
+  days_31_60: string;
+  days_61_90: string;
+  days_90_plus: string;
+}
+
+export interface AgingSummary {
+  account_code: string;
+  title: string;
+  as_of_date: string;
+  total_balance: string;
+  advance_balance: string;
+  overdue_90_plus: string;
+  buckets: AgingBucketItem[];
+  top_counterparties: AgingCounterpartyRow[];
+}
+
+export interface TaxHealthSnapshot {
+  scan_id: string;
+  period: string;
+  score: number;
+  risk_level: string;
+  high_risk_count: number;
+  warn_count: number;
+}
+
+export interface DashboardTaxSummary {
+  tax_year: number;
+  vat_payable_ytd: string;
+  surtax_payable_ytd: string;
+  cit_payable_ytd: string;
+  stamp_duty_ytd: string;
+  iit_withheld_ytd: string;
+  total_tax_ytd: string;
+  total_reduction_ytd: string;
+  latest_health_scan: TaxHealthSnapshot | null;
+}
+
+export interface DashboardTodoItem {
+  code: string;
+  severity: "INFO" | "WARN" | "HIGH";
+  title: string;
+  count: number;
+  detail: string;
+  href: string;
+}
+
+export interface DashboardSubscriptionSummary {
+  plan: string;
+  status: string;
+  expires_at: string | null;
+  subscription_expired: boolean;
+  days_until_expiry: number | null;
+  books_used: number;
+  max_books: number;
+  members_used: number;
+  max_members: number;
+  storage_used_mb: string;
+  storage_quota_mb: number;
+}
+
+export interface DashboardOverviewResponse {
+  book_id: string;
+  book_name: string;
+  period: string;
+  months: number;
+  kpis: DashboardKpis;
+  pnl_trend: PnlTrendPoint[];
+  cashflow_trend: CashFlowTrendPoint[];
+  ar_aging: AgingSummary;
+  ap_aging: AgingSummary;
+  tax_summary: DashboardTaxSummary;
+  todos: DashboardTodoItem[];
+  subscription: DashboardSubscriptionSummary;
 }
 
 export async function fetchReadyz(): Promise<{

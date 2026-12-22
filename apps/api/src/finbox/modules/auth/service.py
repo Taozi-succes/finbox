@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finbox.core.audit import record_audit
-from finbox.core.features import PLAN_CONFIG, get_plan_features
+from finbox.core.features import PLAN_CONFIG, get_plan_features, is_subscription_expired
 from finbox.core.responses import AppException, ConflictAppError
 from finbox.core.scope import bypass_scope
 from finbox.core.security import (
@@ -61,6 +61,8 @@ def build_tenant_summary(tenant: Tenant) -> TenantSummary:
         max_members=tenant.max_members,
         storage_quota_mb=tenant.storage_quota_mb,
         features=get_plan_features(tenant.plan),
+        expires_at=tenant.expires_at,
+        subscription_expired=is_subscription_expired(tenant),
     )
 
 
@@ -75,7 +77,7 @@ async def load_user_memberships(
                 .where(
                     TenantMember.user_id == user_id,
                     TenantMember.is_active.is_(True),
-                    Tenant.status == TenantStatus.ACTIVE.value,
+                    Tenant.status.in_([TenantStatus.ACTIVE.value, TenantStatus.EXPIRED.value]),
                 )
                 .order_by(TenantMember.created_at.asc())
             )
@@ -194,7 +196,7 @@ async def register_user(
         status=TenantStatus.ACTIVE.value,
         max_books=starter_spec.default_max_books,
         max_members=starter_spec.default_max_members,
-        storage_quota_mb=5120,
+        storage_quota_mb=starter_spec.default_storage_quota_mb,
     )
     db.add_all([user, tenant])
     await db.flush()

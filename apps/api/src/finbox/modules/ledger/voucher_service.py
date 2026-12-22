@@ -13,11 +13,11 @@ from sqlalchemy.orm import selectinload
 
 from finbox.core.audit import record_audit
 from finbox.core.config import get_settings
+from finbox.core.features import enforce_storage_quota
 from finbox.core.money import ZERO_MONEY, money_to_chinese_upper, sum_money, to_money
 from finbox.core.responses import (
     AccountingInvariantError,
     ConflictAppError,
-    ForbiddenAppError,
     NotFoundAppError,
     ValidationAppError,
 )
@@ -1635,24 +1635,8 @@ async def upload_attachment(
             error_code="FILE_TOO_LARGE",
         )
 
-    # 校验租户总存储配额
-    with bypass_scope():
-        used_bytes = int(
-            (
-                await db.execute(
-                    select(func.coalesce(func.sum(VoucherAttachment.file_size), 0)).where(
-                        VoucherAttachment.tenant_id == tenant.id
-                    )
-                )
-            ).scalar_one()
-        )
-    quota_bytes = tenant.storage_quota_mb * 1024 * 1024
-    if used_bytes + file_size > quota_bytes:
-        raise ForbiddenAppError(
-            f"租户附件存储空间已达配额上限（{tenant.storage_quota_mb} MB），"
-            "请升级套餐或清理草稿附件",
-            error_code="STORAGE_QUOTA_EXCEEDED",
-        )
+    # 校验租户总存储配额（含凭证附件与发票原件）
+    await enforce_storage_quota(db, tenant, file_size)
 
     att_id = uuid.uuid4()
     storage_key = build_voucher_attachment_key(

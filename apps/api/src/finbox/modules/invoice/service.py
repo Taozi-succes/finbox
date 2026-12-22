@@ -11,15 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from finbox.core.audit import record_audit
+from finbox.core.features import enforce_storage_quota
 from finbox.core.money import ZERO_MONEY, to_money, to_quantity, to_rate
 from finbox.core.responses import (
     AppException,
     ConflictAppError,
-    ForbiddenAppError,
     NotFoundAppError,
     ValidationAppError,
 )
-from finbox.core.scope import bypass_scope
 from finbox.core.storage import (
     build_invoice_file_key,
     delete_object,
@@ -37,7 +36,7 @@ from finbox.models.invoice import (
     InvoiceTitleCheckStatus,
     InvoiceType,
 )
-from finbox.models.ledger import Account, Voucher, VoucherAttachment, VoucherSourceType
+from finbox.models.ledger import Account, Voucher, VoucherSourceType
 from finbox.models.tenant import Tenant
 from finbox.modules.invoice.adapters import get_account_recommender
 from finbox.modules.invoice.parser import (
@@ -321,31 +320,7 @@ async def validate_aux_item_in_book(
 
 
 async def check_tenant_storage_quota(db: AsyncSession, tenant: Tenant, add_bytes: int) -> None:
-    with bypass_scope():
-        att_bytes = int(
-            (
-                await db.execute(
-                    select(func.coalesce(func.sum(VoucherAttachment.file_size), 0)).where(
-                        VoucherAttachment.tenant_id == tenant.id
-                    )
-                )
-            ).scalar_one()
-        )
-        inv_bytes = int(
-            (
-                await db.execute(
-                    select(func.coalesce(func.sum(Invoice.file_size), 0)).where(
-                        Invoice.tenant_id == tenant.id
-                    )
-                )
-            ).scalar_one()
-        )
-    quota_bytes = tenant.storage_quota_mb * 1024 * 1024
-    if att_bytes + inv_bytes + add_bytes > quota_bytes:
-        raise ForbiddenAppError(
-            f"租户存储空间已达配额上限（{tenant.storage_quota_mb} MB），请升级套餐或清理文件",
-            error_code="STORAGE_QUOTA_EXCEEDED",
-        )
+    await enforce_storage_quota(db, tenant, add_bytes)
 
 
 async def _load_voucher_display_map(

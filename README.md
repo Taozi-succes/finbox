@@ -18,9 +18,13 @@ finbox/
 │   └── web/                 # Next.js 15 + TypeScript + Tailwind v4 工作台前端
 ├── packages/
 │   └── tax-rules/           # 双准则标准科目表、中国税收政策与报表公式种子
-├── deploy/                  # Docker Compose 基础设施与数据库初始化脚本
-└── docs/                    # 架构设计、会计税务规范与 8 阶段实施路线图
+├── deploy/                  # 开发/生产 Docker Compose、Nginx HTTPS、License 与加密备份脚本
+└── docs/                    # 架构、会计税务规范、部署运维手册与 8 阶段路线图
 ```
+
+## 交付状态
+
+全部 **Phase 1 ~ Phase 8** 均已完成（33 张核心财务与安全表、双准则完整闭环、数电票与银行流水、固定资产与薪酬个税、全税种核算与风控体检、老板经营驾驶舱、Ed25519 离线 License 与 AES-256-GCM 自动加密备份包）。
 
 ## 专用本地端口
 
@@ -56,3 +60,4 @@ npm run dev
 - [实施路线图（ROADMAP.md）](docs/ROADMAP.md)
 - [系统架构设计（ARCHITECTURE.md）](docs/ARCHITECTURE.md)
 - [会计核算与税务口径规范（ACCOUNTING_SPEC.md）](docs/ACCOUNTING_SPEC.md)
+- [生产部署、离线 License 与灾备手册（DEPLOYMENT.md）](docs/DEPLOYMENT.md)

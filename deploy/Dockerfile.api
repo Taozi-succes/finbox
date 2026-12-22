@@ -1,0 +1,36 @@
+# FinBox API 生产镜像（Python 3.12 + 非 root 用户）
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    TAX_RULES_DIR=/app/packages/tax-rules
+
+WORKDIR /app
+
+# 安装健康检查工具与 PostgreSQL 客户端（支持内置迁移/备份）
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      curl \
+      ca-certificates \
+      postgresql-client \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --shell /bin/bash --uid 10001 finbox
+
+COPY apps/api/pyproject.toml /app/apps/api/pyproject.toml
+COPY apps/api/alembic.ini /app/apps/api/alembic.ini
+COPY apps/api/alembic /app/apps/api/alembic
+COPY apps/api/src /app/apps/api/src
+COPY packages/tax-rules /app/packages/tax-rules
+
+RUN pip install --upgrade pip && pip install /app/apps/api \
+    && chown -R finbox:finbox /app
+
+USER finbox
+WORKDIR /app/apps/api
+
+EXPOSE 8100
+
+HEALTHCHECK --interval=15s --timeout=5s --retries=5 --start-period=20s \
+  CMD curl -fsS http://127.0.0.1:8100/api/v1/healthz || exit 1
+
+CMD ["sh", "-c", "alembic upgrade head && uvicorn finbox.main:app --host 0.0.0.0 --port 8100 --workers 2"]

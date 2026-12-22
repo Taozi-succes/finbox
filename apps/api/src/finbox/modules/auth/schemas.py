@@ -84,6 +84,8 @@ class TenantSummary(BaseModel):
     max_members: int
     storage_quota_mb: int
     features: list[str]
+    expires_at: datetime | None = None
+    subscription_expired: bool = False
 
 
 class MembershipSummary(BaseModel):

@@ -77,7 +77,15 @@ from finbox.models.tax import (
     TaxPolicyVersion,
     TaxRiskLevel,
 )
-from finbox.models.tenant import MemberRole, Tenant, TenantMember, TenantPlan, TenantStatus, User
+from finbox.models.tenant import (
+    MemberRole,
+    SystemLicense,
+    Tenant,
+    TenantMember,
+    TenantPlan,
+    TenantStatus,
+    User,
+)
 
 __all__ = [
     "Account",
@@ -131,6 +139,7 @@ __all__ = [
     "PropertyTaxKind",
     "RefreshToken",
     "StampDutyEntry",
+    "SystemLicense",
     "TaxFiling",
     "TaxFilingStatus",
     "TaxFilingType",

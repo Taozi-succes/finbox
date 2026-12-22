@@ -29,11 +29,18 @@ next-env.d.ts
 .env.local
 .env.*.local
 !.env.example
+deploy/.env.prod
+deploy/nginx/certs/
+deploy/licenses/
+*.pem
+*.lic
 
 # Local data / logs / dumps
 *.log
 *.sql.gz
 *.dump
+*.enc
+*.enc.sha256
 storage/
 tmp/
 uploads/

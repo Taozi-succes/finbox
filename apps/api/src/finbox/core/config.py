@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 120
     jwt_refresh_token_expire_days: int = 7
 
+    # 私有化离线 License 校验（Ed25519）
+    license_public_key_pem: str = ""
+    license_file_path: str = ""
+    machine_fingerprint_override: str = ""
+
     api_host: str = "127.0.0.1"
     api_port: int = 8100
     cors_origins: str = "http://localhost:3100,http://127.0.0.1:3100"

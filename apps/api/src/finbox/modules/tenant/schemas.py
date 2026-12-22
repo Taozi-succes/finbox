@@ -22,6 +22,7 @@ StandardCode = Literal["SMALL_ENTERPRISE", "ENTERPRISE"]
 TaxpayerTypeCode = Literal["SMALL_SCALE", "GENERAL"]
 VatFrequencyCode = Literal["MONTHLY", "QUARTERLY"]
 BookStatusCode = Literal["ACTIVE", "ARCHIVED"]
+TenantPlanCode = Literal["FREE", "STARTER", "PRO", "ENTERPRISE", "ON_PREMISE"]
 AuxTypeCode = Literal["CUSTOMER", "SUPPLIER", "DEPARTMENT", "PROJECT", "EMPLOYEE"]
 AccountCategoryCode = Literal["ASSET", "LIABILITY", "EQUITY", "COST", "PROFIT_LOSS"]
 NormalBalanceCode = Literal["DEBIT", "CREDIT"]
@@ -44,6 +45,48 @@ def _parse_money_field(value: Any) -> Decimal:
 # ---------------- 租户与成员 RBAC ----------------
 
 
+class PlanCatalogItem(BaseModel):
+    plan: TenantPlanCode
+    display_name: str
+    default_max_books: int
+    default_max_members: int
+    default_storage_quota_mb: int
+    monthly_price_cny: str
+    description: str
+    features: list[str]
+
+
+class LicenseStatusSummary(BaseModel):
+    deployment_mode: str
+    machine_fingerprint: str
+    public_key_configured: bool
+    status: Literal["VALID", "EXPIRED", "INVALID", "NOT_CONFIGURED"]
+    license_id: str | None = None
+    licensee_name: str | None = None
+    plan: str | None = None
+    max_books: int | None = None
+    max_members: int | None = None
+    storage_quota_mb: int | None = None
+    features: list[str] = Field(default_factory=list)
+    issued_at: datetime | None = None
+    expires_at: datetime | None = None
+    days_remaining: int | None = None
+    hardware_fingerprint: str = ""
+    message: str = ""
+
+
+class UpdateSubscriptionRequest(BaseModel):
+    plan: TenantPlanCode | None = None
+    renew_days: int | None = Field(default=None, ge=1, le=3650)
+    max_books: int | None = Field(default=None, ge=1, le=10000)
+    max_members: int | None = Field(default=None, ge=1, le=50000)
+    storage_quota_mb: int | None = Field(default=None, ge=1, le=10485760)
+
+
+class ActivateLicenseRequest(BaseModel):
+    license_key: str = Field(min_length=20, max_length=16384)
+
+
 class TenantDetailResponse(BaseModel):
     id: uuid.UUID
     name: str
@@ -54,9 +97,15 @@ class TenantDetailResponse(BaseModel):
     max_books: int
     members_used: int
     max_members: int
+    storage_used_bytes: int = 0
+    storage_used_mb: str = "0.00"
     storage_quota_mb: int
     features: list[str]
     expires_at: datetime | None = None
+    subscription_expired: bool = False
+    days_until_expiry: int | None = None
+    deployment_mode: str = "SAAS"
+    license_status: LicenseStatusSummary | None = None
     created_at: datetime
 
 

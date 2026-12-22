@@ -2,18 +2,21 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Plus, ShieldCheck } from "lucide-react";
+import { KeyRound, Plus, ShieldCheck } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
 import {
   ApiError,
   apiRequest,
   type AuditLogPage,
+  type LicenseStatusSummary,
   type MemberItem,
   type MemberRole,
+  type PlanCatalogItem,
   type TenantDetail,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { formatMoneyStr } from "@/lib/money";
 
 const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
   { value: "OWNER", label: "拥有者 (OWNER)" },
@@ -27,16 +30,21 @@ const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
 type SettingsTab = "books" | "members" | "plan" | "audit";
 
 export default function SettingsPage() {
-  const { books, role } = useAuth();
+  const { books, role, refreshSession } = useAuth();
   const canManageMembers = role === "OWNER" || role === "ADMIN";
   const canViewAudit =
     role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT";
 
   const [tab, setTab] = useState<SettingsTab>("books");
   const [tenantDetail, setTenantDetail] = useState<TenantDetail | null>(null);
+  const [plans, setPlans] = useState<PlanCatalogItem[]>([]);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [auditPage, setAuditPage] = useState<AuditLogPage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [subBusy, setSubBusy] = useState(false);
+  const [licenseInput, setLicenseInput] = useState("");
+  const [licenseBusy, setLicenseBusy] = useState(false);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<MemberItem | null>(null);
@@ -50,16 +58,57 @@ export default function SettingsPage() {
 
   const loadTenant = useCallback(async () => {
     try {
-      const [detail, mems] = await Promise.all([
+      const [detail, mems, planList] = await Promise.all([
         apiRequest<TenantDetail>("/tenants/current"),
         apiRequest<MemberItem[]>("/tenants/members"),
+        apiRequest<PlanCatalogItem[]>("/tenants/plans"),
       ]);
       setTenantDetail(detail);
       setMembers(mems);
+      setPlans(planList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "加载租户信息失败");
     }
   }, []);
+
+  const handleChangePlan = async (plan: PlanCatalogItem["plan"], renewDays?: number) => {
+    setSubBusy(true);
+    setError(null);
+    setToast(null);
+    try {
+      const updated = await apiRequest<TenantDetail>("/tenants/subscription", {
+        method: "PUT",
+        body: { plan, renew_days: renewDays ?? null },
+      });
+      setTenantDetail(updated);
+      await refreshSession();
+      setToast(`已更新为 ${plan} 套餐${renewDays ? `（已延期 ${renewDays} 天）` : ""}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "变更订阅套餐失败");
+    } finally {
+      setSubBusy(false);
+    }
+  };
+
+  const handleActivateLicense = async () => {
+    if (!licenseInput.trim()) return;
+    setLicenseBusy(true);
+    setError(null);
+    setToast(null);
+    try {
+      const status = await apiRequest<LicenseStatusSummary>("/tenants/license/activate", {
+        method: "POST",
+        body: { license_key: licenseInput.trim() },
+      });
+      setLicenseInput("");
+      await Promise.all([loadTenant(), refreshSession()]);
+      setToast(`离线 License 已激活（${status.licensee_name ?? status.license_id}）`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "激活离线 License 失败");
+    } finally {
+      setLicenseBusy(false);
+    }
+  };
 
   const loadAudit = useCallback(async () => {
     if (!canViewAudit) return;
@@ -186,6 +235,11 @@ export default function SettingsPage() {
             {error}
           </div>
         )}
+        {toast && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-800">
+            {toast}
+          </div>
+        )}
 
         {tab === "books" && (
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -292,29 +346,145 @@ export default function SettingsPage() {
 
         {tab === "plan" && tenantDetail && (
           <div className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-slate-200 bg-white p-4">
                 <div className="text-xs text-slate-500">当前订阅套餐</div>
-                <div className="mt-1 text-xl font-semibold text-emerald-700">
-                  {tenantDetail.plan}
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-xl font-semibold text-emerald-700">
+                    {tenantDetail.plan}
+                  </span>
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                    {tenantDetail.deployment_mode}
+                  </span>
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-slate-400">
-                  {tenantDetail.code}
+                  {tenantDetail.subscription_expired
+                    ? "已到期（只读模式）"
+                    : tenantDetail.days_until_expiry !== null
+                      ? `剩余 ${tenantDetail.days_until_expiry} 天`
+                      : "长期有效"}
                 </div>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">账套配额</div>
+                <div className="text-xs text-slate-500">活跃账套配额</div>
                 <div className="num mt-1 text-xl font-semibold text-slate-900">
                   {tenantDetail.books_used} / {tenantDetail.max_books}
                 </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-emerald-500"
+                    style={{
+                      width: `${Math.min(100, Math.round((tenantDetail.books_used / Math.max(tenantDetail.max_books, 1)) * 100))}%`,
+                    }}
+                  />
+                </div>
               </div>
               <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <div className="text-xs text-slate-500">成员配额</div>
+                <div className="text-xs text-slate-500">活跃成员配额</div>
                 <div className="num mt-1 text-xl font-semibold text-slate-900">
                   {tenantDetail.members_used} / {tenantDetail.max_members}
                 </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-teal-500"
+                    style={{
+                      width: `${Math.min(100, Math.round((tenantDetail.members_used / Math.max(tenantDetail.max_members, 1)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="text-xs text-slate-500">附件与原件存储</div>
+                <div
+                  data-testid="storage-quota-usage"
+                  className="num mt-1 text-xl font-semibold text-slate-900"
+                >
+                  {tenantDetail.storage_used_mb} / {tenantDetail.storage_quota_mb} MB
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-sky-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (tenantDetail.storage_used_bytes /
+                            Math.max(tenantDetail.storage_quota_mb * 1024 * 1024, 1)) *
+                            100,
+                        ),
+                      )}%`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
+
+            {/* 商业化套餐变更与续费 */}
+            <div className="rounded-xl border border-slate-200 bg-white p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-slate-900">订阅套餐对比与升级续费</div>
+                {canManageMembers && (
+                  <button
+                    type="button"
+                    disabled={subBusy}
+                    onClick={() =>
+                      void handleChangePlan(tenantDetail.plan as PlanCatalogItem["plan"], 365)
+                    }
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                  >
+                    当前套餐续费 1 年
+                  </button>
+                )}
+              </div>
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+                {plans.map((p) => {
+                  const isCurrent = p.plan === tenantDetail.plan;
+                  return (
+                    <div
+                      key={p.plan}
+                      className={`flex flex-col justify-between rounded-xl border p-4 text-xs ${
+                        isCurrent
+                          ? "border-emerald-400 bg-emerald-50/40"
+                          : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-900">{p.display_name}</span>
+                          <span className="font-mono text-[10px] text-slate-400">{p.plan}</span>
+                        </div>
+                        <div className="num font-mono text-base font-bold text-slate-900">
+                          {p.plan === "ON_PREMISE"
+                            ? "按年授权"
+                            : `¥${formatMoneyStr(p.monthly_price_cny)}/月`}
+                        </div>
+                        <p className="text-[11px] text-slate-500">{p.description}</p>
+                        <div className="num pt-1 text-[11px] text-slate-600">
+                          账套 {p.default_max_books} · 成员 {p.default_max_members} · 存储{" "}
+                          {p.default_storage_quota_mb} MB
+                        </div>
+                      </div>
+                      {canManageMembers && (
+                        <button
+                          type="button"
+                          disabled={subBusy || isCurrent}
+                          onClick={() => void handleChangePlan(p.plan, 365)}
+                          className={`mt-3 w-full rounded-lg px-3 py-1.5 font-medium transition ${
+                            isCurrent
+                              ? "bg-emerald-600 text-white opacity-80"
+                              : "border border-slate-200 bg-white text-slate-800 hover:border-emerald-400 hover:text-emerald-700"
+                          }`}
+                        >
+                          {isCurrent ? "当前套餐" : `切换至 ${p.plan}`}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 已开通功能特性 */}
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
@@ -331,6 +501,79 @@ export default function SettingsPage() {
                 ))}
               </div>
             </div>
+
+            {/* 私有化离线 Ed25519 License 管理 */}
+            {tenantDetail.license_status && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5 text-xs">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <KeyRound className="h-4 w-4 text-indigo-600" />
+                    <span>私有化离线签名 License（Ed25519）</span>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                      tenantDetail.license_status.status === "VALID"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : tenantDetail.license_status.status === "EXPIRED"
+                          ? "bg-rose-50 text-rose-700"
+                          : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {tenantDetail.license_status.status}
+                  </span>
+                </div>
+                <div className="grid gap-3 rounded-lg bg-slate-50 p-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <div className="text-[11px] text-slate-500">本机硬件指纹</div>
+                    <div className="num mt-0.5 font-mono font-semibold text-slate-900">
+                      {tenantDetail.license_status.machine_fingerprint}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">验签公钥配置</div>
+                    <div className="mt-0.5 font-medium text-slate-800">
+                      {tenantDetail.license_status.public_key_configured ? "已配置" : "未配置"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">授权主体</div>
+                    <div className="mt-0.5 font-medium text-slate-800">
+                      {tenantDetail.license_status.licensee_name ?? "-"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">授权有效期</div>
+                    <div className="num mt-0.5 font-mono text-slate-800">
+                      {tenantDetail.license_status.expires_at
+                        ? `${tenantDetail.license_status.expires_at.slice(0, 10)}（剩 ${tenantDetail.license_status.days_remaining ?? 0} 天）`
+                        : "-"}
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-2 text-[11px] text-slate-500">
+                  {tenantDetail.license_status.message}
+                </p>
+                {canManageMembers && (
+                  <div className="mt-3 space-y-2">
+                    <textarea
+                      rows={3}
+                      value={licenseInput}
+                      onChange={(e) => setLicenseInput(e.target.value)}
+                      placeholder="粘贴 FINBOX-LIC-V1.xxxx.yyyy 离线签名授权令牌…"
+                      className="w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={licenseBusy || !licenseInput.trim()}
+                      onClick={() => void handleActivateLicense()}
+                      className="rounded-lg bg-indigo-600 px-4 py-1.5 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      {licenseBusy ? "验签激活中…" : "激活 License"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

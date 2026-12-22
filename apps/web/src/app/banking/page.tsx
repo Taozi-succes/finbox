@@ -213,9 +213,9 @@ export default function BankingPage() {
       });
       setAcctDrawerOpen(false);
       setNewAcct((p) => ({ ...p, account_no: "" }));
-      setToast(`银行账户 ${created.bank_name}（${created.account_no}）已创建`);
-      await loadAccountsAndRules();
       setSelectedBankAcctId(created.id);
+      await loadAccountsAndRules();
+      setToast(`银行账户 ${created.bank_name}（${created.account_no}）已创建`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "创建银行账户失败");
     }

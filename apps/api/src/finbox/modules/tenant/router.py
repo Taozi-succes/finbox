@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finbox.core.database import get_db
+from finbox.core.features import get_plan_catalog
 from finbox.core.idempotency import execute_idempotent
 from finbox.core.responses import ApiResponse, get_request_id, ok
 from finbox.models.audit import AuditLog
@@ -22,16 +23,19 @@ from finbox.modules.auth.deps import (
 )
 from finbox.modules.tenant.book_service import (
     _to_book_response,
+    activate_system_license,
     add_tenant_member,
     create_aux_item,
     create_book_with_seeds,
     create_sub_account,
+    get_license_status,
     get_tenant_detail,
     list_tenant_members,
     update_account,
     update_aux_item,
     update_book,
     update_tenant_member,
+    update_tenant_subscription,
 )
 from finbox.modules.tenant.opening_service import (
     batch_upsert_opening_balances,
@@ -40,6 +44,7 @@ from finbox.modules.tenant.opening_service import (
 )
 from finbox.modules.tenant.schemas import (
     AccountResponse,
+    ActivateLicenseRequest,
     AddMemberRequest,
     AuditLogPageResponse,
     AuditLogResponse,
@@ -49,14 +54,17 @@ from finbox.modules.tenant.schemas import (
     CreateAccountRequest,
     CreateAuxItemRequest,
     CreateBookRequest,
+    LicenseStatusSummary,
     MemberResponse,
     OpeningBalancesResponse,
+    PlanCatalogItem,
     TenantDetailResponse,
     TrialBalanceSummary,
     UpdateAccountRequest,
     UpdateAuxItemRequest,
     UpdateBookRequest,
     UpdateMemberRequest,
+    UpdateSubscriptionRequest,
 )
 
 tenants_router = APIRouter(prefix="/tenants", tags=["租户与成员管理"])
@@ -111,6 +119,71 @@ async def current_tenant(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponse[TenantDetailResponse]:
     return ok(await get_tenant_detail(db, ctx.tenant))
+
+
+@tenants_router.get(
+    "/plans",
+    response_model=ApiResponse[list[PlanCatalogItem]],
+    summary="查询商业化套餐目录与默认配额矩阵",
+)
+async def list_plans(
+    _ctx: AuthContext = Depends(get_tenant_context),
+) -> ApiResponse[list[PlanCatalogItem]]:
+    return ok([PlanCatalogItem.model_validate(item) for item in get_plan_catalog()])
+
+
+@tenants_router.put(
+    "/subscription",
+    response_model=ApiResponse[TenantDetailResponse],
+    summary="变更订阅套餐、配额或续费延期（仅 OWNER / ADMIN）",
+)
+async def update_subscription(
+    payload: UpdateSubscriptionRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_roles("OWNER", "ADMIN")),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[TenantDetailResponse]:
+    updated = await update_tenant_subscription(
+        db,
+        tenant=ctx.tenant,
+        actor_user_id=ctx.user.id,
+        payload=payload,
+        ip_address=_client_ip(request),
+    )
+    return ok(updated, message="订阅方案与配额已更新")
+
+
+@tenants_router.get(
+    "/license",
+    response_model=ApiResponse[LicenseStatusSummary],
+    summary="查询私有化离线 License 校验状态与本机指纹",
+)
+async def get_license_route(
+    _ctx: AuthContext = Depends(get_tenant_context),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[LicenseStatusSummary]:
+    return ok(await get_license_status(db))
+
+
+@tenants_router.post(
+    "/license/activate",
+    response_model=ApiResponse[LicenseStatusSummary],
+    summary="上传并激活 Ed25519 离线签名 License（仅 OWNER / ADMIN）",
+)
+async def activate_license_route(
+    payload: ActivateLicenseRequest,
+    request: Request,
+    ctx: AuthContext = Depends(require_roles("OWNER", "ADMIN")),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[LicenseStatusSummary]:
+    status = await activate_system_license(
+        db,
+        tenant=ctx.tenant,
+        actor_user_id=ctx.user.id,
+        license_key=payload.license_key,
+        ip_address=_client_ip(request),
+    )
+    return ok(status, message="离线 License 已激活并同步配额")
 
 
 @tenants_router.get(

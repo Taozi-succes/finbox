@@ -1,24 +1,48 @@
 """租户成员 RBAC、企业账套一键初始化、会计科目与辅助核算服务。"""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finbox.core.audit import record_audit
+from finbox.core.config import get_settings
 from finbox.core.features import (
+    PLAN_CONFIG,
+    days_until_expiry,
     enforce_book_quota,
     enforce_member_quota,
     get_plan_features,
+    get_tenant_storage_used_bytes,
+    is_subscription_expired,
 )
-from finbox.core.responses import ConflictAppError, NotFoundAppError, ValidationAppError
+from finbox.core.license import (
+    compute_machine_fingerprint,
+    load_configured_public_key_pem,
+    verify_license,
+)
+from finbox.core.responses import (
+    AppException,
+    ConflictAppError,
+    NotFoundAppError,
+    ValidationAppError,
+)
 from finbox.core.scope import bypass_scope
 from finbox.core.security import hash_password
 from finbox.models.book import AuxiliaryItem, Book, FiscalPeriod
 from finbox.models.ledger import Account, PeriodAccountBalance, VoucherLine
 from finbox.models.tax import TaxPolicyVersion
-from finbox.models.tenant import MemberRole, Tenant, TenantMember, User
+from finbox.models.tenant import (
+    MemberRole,
+    SystemLicense,
+    Tenant,
+    TenantMember,
+    TenantStatus,
+    User,
+)
 from finbox.modules.tenant.schemas import (
     AddMemberRequest,
     BookCreatedResponse,
@@ -26,12 +50,14 @@ from finbox.modules.tenant.schemas import (
     CreateAccountRequest,
     CreateAuxItemRequest,
     CreateBookRequest,
+    LicenseStatusSummary,
     MemberResponse,
     TenantDetailResponse,
     UpdateAccountRequest,
     UpdateAuxItemRequest,
     UpdateBookRequest,
     UpdateMemberRequest,
+    UpdateSubscriptionRequest,
 )
 from finbox.seeds.loader import load_chart_of_accounts, load_tax_policies
 
@@ -57,7 +83,109 @@ def _to_book_response(book: Book) -> BookResponse:
     )
 
 
+async def get_license_status(db: AsyncSession) -> LicenseStatusSummary:
+    settings = get_settings()
+    pub_pem = load_configured_public_key_pem()
+    fp = compute_machine_fingerprint()
+
+    with bypass_scope():
+        lic = (
+            await db.execute(
+                select(SystemLicense)
+                .where(SystemLicense.is_active.is_(True))
+                .order_by(SystemLicense.updated_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+    token_to_check = lic.raw_license if lic is not None else ""
+    if not token_to_check and settings.license_file_path.strip():
+        lic_path = Path(settings.license_file_path.strip())
+        if lic_path.is_file():
+            token_to_check = lic_path.read_text(encoding="utf-8").strip()
+
+    if not token_to_check:
+        return LicenseStatusSummary(
+            deployment_mode=settings.deployment_mode,
+            machine_fingerprint=fp,
+            public_key_configured=bool(pub_pem),
+            status="NOT_CONFIGURED",
+            message=(
+                "尚未激活离线 License；SaaS 模式可直接使用订阅套餐，"
+                "私有化部署请配置公钥并激活 .lic 令牌"
+            ),
+        )
+
+    if not pub_pem and lic is not None:
+        now = datetime.now(UTC)
+        exp = lic.expires_at if lic.expires_at.tzinfo else lic.expires_at.replace(tzinfo=UTC)
+        expired = exp <= now
+        rem_days = 0 if expired else max(0, int(((exp - now).total_seconds() + 86399) // 86400))
+        return LicenseStatusSummary(
+            deployment_mode=settings.deployment_mode,
+            machine_fingerprint=fp,
+            public_key_configured=False,
+            status="EXPIRED" if expired else "INVALID",
+            license_id=lic.license_id,
+            licensee_name=lic.licensee_name,
+            plan=lic.plan,
+            max_books=lic.max_books,
+            max_members=lic.max_members,
+            storage_quota_mb=lic.storage_quota_mb,
+            features=list(lic.features or []),
+            issued_at=lic.issued_at,
+            expires_at=lic.expires_at,
+            days_remaining=rem_days,
+            hardware_fingerprint=lic.hardware_fingerprint,
+            message="未配置验签公钥，无法验证离线 License 签名（以下展示数据库存档记录）",
+        )
+
+    if not pub_pem:
+        return LicenseStatusSummary(
+            deployment_mode=settings.deployment_mode,
+            machine_fingerprint=fp,
+            public_key_configured=False,
+            status="INVALID",
+            message="检测到离线 License 文件但服务端未配置 LICENSE_PUBLIC_KEY_PEM",
+        )
+
+    try:
+        verified = verify_license(token_to_check, public_key_pem=pub_pem, machine_fingerprint=fp)
+        return LicenseStatusSummary(
+            deployment_mode=settings.deployment_mode,
+            machine_fingerprint=fp,
+            public_key_configured=True,
+            status="VALID",
+            license_id=verified.license_id,
+            licensee_name=verified.licensee_name,
+            plan=verified.plan,
+            max_books=verified.max_books,
+            max_members=verified.max_members,
+            storage_quota_mb=verified.storage_quota_mb,
+            features=verified.features,
+            issued_at=verified.issued_at,
+            expires_at=verified.expires_at,
+            days_remaining=verified.days_remaining,
+            hardware_fingerprint=verified.hardware_fingerprint,
+            message="离线 Ed25519 数字签名校验通过",
+        )
+    except AppException as exc:
+        status_val = "EXPIRED" if exc.error_code == "LICENSE_EXPIRED" else "INVALID"
+        return LicenseStatusSummary(
+            deployment_mode=settings.deployment_mode,
+            machine_fingerprint=fp,
+            public_key_configured=True,
+            status=status_val,
+            license_id=lic.license_id if lic is not None else None,
+            licensee_name=lic.licensee_name if lic is not None else None,
+            expires_at=lic.expires_at if lic is not None else None,
+            days_remaining=0 if status_val == "EXPIRED" else None,
+            message=exc.message,
+        )
+
+
 async def get_tenant_detail(db: AsyncSession, tenant: Tenant) -> TenantDetailResponse:
+    settings = get_settings()
     with bypass_scope():
         books_used = int(
             (
@@ -79,6 +207,11 @@ async def get_tenant_detail(db: AsyncSession, tenant: Tenant) -> TenantDetailRes
                 )
             ).scalar_one()
         )
+    storage_used_bytes = await get_tenant_storage_used_bytes(db, tenant.id)
+    storage_used_mb = (
+        Decimal(storage_used_bytes) / Decimal(1024 * 1024)
+    ).quantize(Decimal("0.01"))
+    lic_status = await get_license_status(db)
     return TenantDetailResponse(
         id=tenant.id,
         name=tenant.name,
@@ -89,11 +222,185 @@ async def get_tenant_detail(db: AsyncSession, tenant: Tenant) -> TenantDetailRes
         max_books=tenant.max_books,
         members_used=members_used,
         max_members=tenant.max_members,
+        storage_used_bytes=storage_used_bytes,
+        storage_used_mb=f"{storage_used_mb:.2f}",
         storage_quota_mb=tenant.storage_quota_mb,
         features=get_plan_features(tenant.plan),
         expires_at=tenant.expires_at,
+        subscription_expired=is_subscription_expired(tenant),
+        days_until_expiry=days_until_expiry(tenant),
+        deployment_mode=settings.deployment_mode,
+        license_status=lic_status,
         created_at=tenant.created_at,
     )
+
+
+async def update_tenant_subscription(
+    db: AsyncSession,
+    *,
+    tenant: Tenant,
+    actor_user_id: uuid.UUID,
+    payload: UpdateSubscriptionRequest,
+    ip_address: str | None = None,
+) -> TenantDetailResponse:
+    before = {
+        "plan": tenant.plan,
+        "status": tenant.status,
+        "max_books": tenant.max_books,
+        "max_members": tenant.max_members,
+        "storage_quota_mb": tenant.storage_quota_mb,
+        "expires_at": tenant.expires_at.isoformat() if tenant.expires_at else None,
+    }
+    if payload.plan is not None:
+        spec = PLAN_CONFIG[payload.plan]
+        tenant.plan = payload.plan
+        tenant.max_books = (
+            payload.max_books if payload.max_books is not None else spec.default_max_books
+        )
+        tenant.max_members = (
+            payload.max_members if payload.max_members is not None else spec.default_max_members
+        )
+        tenant.storage_quota_mb = (
+            payload.storage_quota_mb
+            if payload.storage_quota_mb is not None
+            else spec.default_storage_quota_mb
+        )
+    else:
+        if payload.max_books is not None:
+            tenant.max_books = payload.max_books
+        if payload.max_members is not None:
+            tenant.max_members = payload.max_members
+        if payload.storage_quota_mb is not None:
+            tenant.storage_quota_mb = payload.storage_quota_mb
+
+    if payload.renew_days is not None:
+        now = datetime.now(UTC)
+        cur_exp = tenant.expires_at
+        if cur_exp is not None and cur_exp.tzinfo is None:
+            cur_exp = cur_exp.replace(tzinfo=UTC)
+        base_dt = max(now, cur_exp.astimezone(UTC)) if cur_exp is not None else now
+        tenant.expires_at = base_dt + timedelta(days=payload.renew_days)
+        tenant.status = TenantStatus.ACTIVE.value
+    elif tenant.status == TenantStatus.EXPIRED.value:
+        cur_exp = tenant.expires_at
+        if cur_exp is not None and cur_exp.tzinfo is None:
+            cur_exp = cur_exp.replace(tzinfo=UTC)
+        if cur_exp is None or cur_exp.astimezone(UTC) > datetime.now(UTC):
+            tenant.status = TenantStatus.ACTIVE.value
+
+    await db.flush()
+    await record_audit(
+        db,
+        tenant_id=tenant.id,
+        book_id=None,
+        actor_user_id=actor_user_id,
+        action="SUBSCRIPTION_UPDATED",
+        entity_type="TENANT",
+        entity_id=tenant.id,
+        before_data=before,
+        after_data={
+            "plan": tenant.plan,
+            "status": tenant.status,
+            "max_books": tenant.max_books,
+            "max_members": tenant.max_members,
+            "storage_quota_mb": tenant.storage_quota_mb,
+            "expires_at": tenant.expires_at.isoformat() if tenant.expires_at else None,
+            "renew_days": payload.renew_days,
+        },
+        ip_address=ip_address,
+    )
+    await db.commit()
+    return await get_tenant_detail(db, tenant)
+
+
+async def activate_system_license(
+    db: AsyncSession,
+    *,
+    tenant: Tenant,
+    actor_user_id: uuid.UUID,
+    license_key: str,
+    ip_address: str | None = None,
+) -> LicenseStatusSummary:
+    pub_pem = load_configured_public_key_pem()
+    if not pub_pem:
+        raise ValidationAppError(
+            "服务端尚未配置 LICENSE_PUBLIC_KEY_PEM 验签公钥，无法激活离线 License",
+            error_code="LICENSE_PUBLIC_KEY_NOT_CONFIGURED",
+        )
+    fp = compute_machine_fingerprint()
+    verified = verify_license(license_key, public_key_pem=pub_pem, machine_fingerprint=fp)
+    cleaned_token = "".join(license_key.strip().split())
+
+    with bypass_scope():
+        await db.execute(update(SystemLicense).values(is_active=False))
+        existing = (
+            await db.execute(
+                select(SystemLicense).where(SystemLicense.license_id == verified.license_id)
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            existing.licensee_name = verified.licensee_name
+            existing.deployment_mode = verified.deployment_mode
+            existing.plan = verified.plan
+            existing.max_books = verified.max_books
+            existing.max_members = verified.max_members
+            existing.storage_quota_mb = verified.storage_quota_mb
+            existing.features = verified.features
+            existing.issued_at = verified.issued_at
+            existing.expires_at = verified.expires_at
+            existing.hardware_fingerprint = verified.hardware_fingerprint
+            existing.raw_license = cleaned_token
+            existing.is_active = True
+            existing.uploaded_by = actor_user_id
+        else:
+            db.add(
+                SystemLicense(
+                    license_id=verified.license_id,
+                    licensee_name=verified.licensee_name,
+                    deployment_mode=verified.deployment_mode,
+                    plan=verified.plan,
+                    max_books=verified.max_books,
+                    max_members=verified.max_members,
+                    storage_quota_mb=verified.storage_quota_mb,
+                    features=verified.features,
+                    issued_at=verified.issued_at,
+                    expires_at=verified.expires_at,
+                    hardware_fingerprint=verified.hardware_fingerprint,
+                    raw_license=cleaned_token,
+                    is_active=True,
+                    uploaded_by=actor_user_id,
+                )
+            )
+
+    tenant.plan = verified.plan
+    tenant.max_books = verified.max_books
+    tenant.max_members = verified.max_members
+    tenant.storage_quota_mb = verified.storage_quota_mb
+    tenant.expires_at = verified.expires_at
+    tenant.status = TenantStatus.ACTIVE.value
+    await db.flush()
+
+    await record_audit(
+        db,
+        tenant_id=tenant.id,
+        book_id=None,
+        actor_user_id=actor_user_id,
+        action="LICENSE_ACTIVATED",
+        entity_type="SYSTEM_LICENSE",
+        entity_id=verified.license_id,
+        after_data={
+            "license_id": verified.license_id,
+            "licensee_name": verified.licensee_name,
+            "plan": verified.plan,
+            "max_books": verified.max_books,
+            "max_members": verified.max_members,
+            "storage_quota_mb": verified.storage_quota_mb,
+            "expires_at": verified.expires_at.isoformat(),
+        },
+        ip_address=ip_address,
+    )
+    await db.commit()
+    return await get_license_status(db)
 
 
 async def list_tenant_members(db: AsyncSession, tenant: Tenant) -> list[MemberResponse]:
