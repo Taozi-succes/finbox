@@ -47,6 +47,7 @@ from finbox.models.ledger import (
     VoucherStatus,
 )
 from finbox.models.payroll import PayrollRun, PayrollRunStatus
+from finbox.models.tax import StampDutyEntry, TaxFiling
 from finbox.models.tenant import Tenant, User
 from finbox.modules.ledger.balance_service import apply_voucher_to_balances, compute_aux_hash
 from finbox.modules.ledger.locks_service import assert_not_locked, period_date_bounds
@@ -996,6 +997,35 @@ async def delete_voucher_draft(
                 run.payment_voucher_id = None
                 if run.status == PayrollRunStatus.PAID.value:
                     run.status = PayrollRunStatus.CONFIRMED.value
+
+    if voucher.source_type == VoucherSourceType.TAX.value:
+        linked_filings = (
+            await db.execute(
+                select(TaxFiling)
+                .where(
+                    or_(
+                        TaxFiling.accrual_voucher_id == voucher.id,
+                        TaxFiling.payment_voucher_id == voucher.id,
+                    )
+                )
+                .with_for_update()
+            )
+        ).scalars().all()
+        for filing in linked_filings:
+            if filing.accrual_voucher_id == voucher.id:
+                filing.accrual_voucher_id = None
+            if filing.payment_voucher_id == voucher.id:
+                filing.payment_voucher_id = None
+
+        linked_duties = (
+            await db.execute(
+                select(StampDutyEntry)
+                .where(StampDutyEntry.voucher_id == voucher.id)
+                .with_for_update()
+            )
+        ).scalars().all()
+        for duty in linked_duties:
+            duty.voucher_id = None
 
     await db.delete(voucher)
     await db.flush()

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  Calculator,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -21,6 +22,7 @@ import {
   type BankTxnItem,
   type InvoiceDetail,
   type PayrollRunDetail,
+  type TaxVoucherSourceSummary,
   type VoucherDetail,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -38,6 +40,7 @@ const SOURCE_LABELS: Record<string, string> = {
   BANKING: "银行",
   PAYROLL: "薪酬",
   ASSET: "资产",
+  TAX: "税务",
   CLOSING: "结转",
   OPENING: "期初",
   REVERSAL: "红冲",
@@ -60,6 +63,7 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
   const [sourceTxn, setSourceTxn] = useState<BankTxnItem | null>(null);
   const [sourceAsset, setSourceAsset] = useState<AssetVoucherSourceSummary | null>(null);
   const [sourcePayroll, setSourcePayroll] = useState<PayrollRunDetail | null>(null);
+  const [sourceTax, setSourceTax] = useState<TaxVoucherSourceSummary | null>(null);
 
   useEffect(() => {
     if (!open || !voucherId || !activeBookId) {
@@ -70,6 +74,7 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
       setSourceTxn(null);
       setSourceAsset(null);
       setSourcePayroll(null);
+      setSourceTax(null);
       return;
     }
     let cancelled = false;
@@ -80,6 +85,7 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
     setSourceTxn(null);
     setSourceAsset(null);
     setSourcePayroll(null);
+    setSourceTax(null);
     apiRequest<VoucherDetail>(`/books/${activeBookId}/vouchers/${voucherId}`)
       .then((res) => {
         if (cancelled) return;
@@ -114,6 +120,16 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
           apiRequest<PayrollRunDetail>(`/books/${activeBookId}/payroll/runs/${res.source_id}`)
             .then((p) => {
               if (!cancelled) setSourcePayroll(p);
+            })
+            .catch(() => {
+              // 静默忽略非关键源单加载失败
+            });
+        } else if (res.source_id && res.source_type === "TAX") {
+          apiRequest<TaxVoucherSourceSummary>(
+            `/books/${activeBookId}/tax/source-summary/${res.source_id}`,
+          )
+            .then((t) => {
+              if (!cancelled) setSourceTax(t);
             })
             .catch(() => {
               // 静默忽略非关键源单加载失败
@@ -348,6 +364,25 @@ export function VoucherDetailDrawer({ open, voucherId, onClose }: VoucherDetailD
                 className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-50"
               >
                 前往薪酬个税
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+          )}
+
+          {sourceTax && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 text-indigo-900">
+                <Calculator className="h-4 w-4 shrink-0 text-indigo-600" />
+                <div>
+                  <div className="font-medium">源单追溯：{sourceTax.title}</div>
+                  <div className="text-[11px] text-indigo-700">{sourceTax.subtitle}</div>
+                </div>
+              </div>
+              <Link
+                href="/tax"
+                className="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-medium text-indigo-800 hover:bg-indigo-50"
+              >
+                前往税务申报
                 <ExternalLink className="h-3 w-3" />
               </Link>
             </div>

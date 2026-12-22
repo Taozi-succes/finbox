@@ -61,7 +61,22 @@ from finbox.models.payroll import (
     PayrollRun,
     PayrollRunStatus,
 )
-from finbox.models.tax import TaxPolicyVersion
+from finbox.models.tax import (
+    BookTaxProfile,
+    CitAdjustment,
+    CitAdjustmentCategory,
+    CitFilingFrequency,
+    CitRateMode,
+    CityTier,
+    PropertyTaxKind,
+    StampDutyEntry,
+    TaxFiling,
+    TaxFilingStatus,
+    TaxFilingType,
+    TaxHealthScan,
+    TaxPolicyVersion,
+    TaxRiskLevel,
+)
 from finbox.models.tenant import MemberRole, Tenant, TenantMember, TenantPlan, TenantStatus, User
 
 __all__ = [
@@ -82,7 +97,13 @@ __all__ = [
     "BankTxnStatus",
     "Book",
     "BookStatus",
+    "BookTaxProfile",
     "CashFlowFlag",
+    "CitAdjustment",
+    "CitAdjustmentCategory",
+    "CitFilingFrequency",
+    "CitRateMode",
+    "CityTier",
     "DepreciationMethod",
     "DepreciationRecord",
     "Employee",
@@ -107,8 +128,15 @@ __all__ = [
     "PayrollRunStatus",
     "PeriodAccountBalance",
     "PeriodStatus",
+    "PropertyTaxKind",
     "RefreshToken",
+    "StampDutyEntry",
+    "TaxFiling",
+    "TaxFilingStatus",
+    "TaxFilingType",
+    "TaxHealthScan",
     "TaxPolicyVersion",
+    "TaxRiskLevel",
     "TaxpayerType",
     "Tenant",
     "TenantMember",

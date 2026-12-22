@@ -259,6 +259,7 @@ export type VoucherSourceType =
   | "BANKING"
   | "PAYROLL"
   | "ASSET"
+  | "TAX"
   | "CLOSING"
   | "OPENING"
   | "REVERSAL";
@@ -1593,6 +1594,188 @@ export interface EmployeeYtdLedger {
   name: string;
   tax_year: number;
   months: EmployeeYtdMonthRow[];
+}
+
+export interface BookTaxProfile {
+  id: string;
+  book_id: string;
+  city_tier: "URBAN" | "COUNTY" | "OTHER";
+  use_preferential_vat_rate: boolean;
+  surtax_reduction_eligible: boolean;
+  cit_rate_mode: "SMALL_LOW_PROFIT" | "HIGH_TECH" | "STANDARD";
+  cit_filing_frequency: "QUARTERLY" | "MONTHLY";
+  employee_count_override: number | null;
+  total_assets_override: string | null;
+  industry_vat_burden_min: string;
+  industry_vat_burden_max: string;
+  large_balance_threshold: string;
+  default_bank_account_code: string;
+  remark: string;
+  updated_at: string;
+}
+
+export interface TaxDeclarationRow {
+  row_no: string;
+  item: string;
+  column_label: string;
+  amount: string;
+  hint: string;
+}
+
+export interface TaxFilingSummary {
+  id: string;
+  tax_type: "VAT_SURTAX" | "CIT_PREPAY";
+  period_key: string;
+  period_start: string;
+  period_end: string;
+  tax_year: number;
+  filing_frequency: "MONTHLY" | "QUARTERLY";
+  status: "DRAFT" | "CONFIRMED" | "FILED";
+  due_date: string;
+  taxable_base: string;
+  exempt_amount: string;
+  tax_payable: string;
+  surtax_payable: string;
+  tax_reduction: string;
+  credit_carryforward: string;
+  total_tax_due: string;
+  accrual_voucher_id: string | null;
+  accrual_voucher_no: string | null;
+  payment_voucher_id: string | null;
+  payment_voucher_no: string | null;
+  filed_receipt_no: string;
+  remark: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaxFilingDetail extends TaxFilingSummary {
+  policy_snapshot: Record<string, unknown>;
+  input_overrides: Record<string, unknown>;
+  calc_breakdown: Record<string, unknown> & {
+    declaration_rows?: TaxDeclarationRow[];
+    disqualify_reasons?: string[];
+    small_low_profit_eligible?: boolean;
+    applied_mode?: string;
+    vat_exempt_saved?: string;
+    exemption_applied?: boolean;
+    edu_exempt_applied?: boolean;
+    prior_credit_carryforward?: string;
+    surtaxes?: Record<
+      string,
+      { rate: string; base: string; gross: string; reduction: string; payable: string; exempt?: boolean }
+    >;
+  };
+  confirmed_at: string | null;
+  filed_at: string | null;
+}
+
+export interface CitAdjustmentItem {
+  id: string;
+  tax_year: number;
+  period_key: string;
+  category: "ADD_BACK" | "DEDUCTION" | "LOSS_CARRYFORWARD";
+  item_code: string;
+  item_name: string;
+  book_amount: string;
+  tax_allowed_amount: string;
+  adjustment_amount: string;
+  legal_basis: string;
+  remark: string;
+  created_at: string;
+}
+
+export interface StampDutyEntryItem {
+  id: string;
+  tax_kind: "STAMP_DUTY" | "PROPERTY_TAX" | "LAND_USE_TAX" | "VEHICLE_VESSEL_TAX";
+  tax_item_code: string;
+  tax_item_name: string;
+  contract_no: string;
+  counterparty_name: string;
+  sign_date: string;
+  period: string;
+  taxable_amount: string;
+  tax_rate: string;
+  gross_tax: string;
+  reduction_rate: string;
+  reduction_amount: string;
+  net_tax: string;
+  voucher_id: string | null;
+  voucher_no: string | null;
+  remark: string;
+  created_at: string;
+}
+
+export interface StampDutyListResponse {
+  total_taxable_amount: string;
+  total_gross_tax: string;
+  total_reduction_amount: string;
+  total_net_tax: string;
+  items: StampDutyEntryItem[];
+}
+
+export interface TaxCalendarItem {
+  tax_type: string;
+  tax_label: string;
+  period_key: string;
+  due_date: string;
+  days_remaining: number;
+  status: string;
+  filing_id: string | null;
+  total_tax_due: string;
+}
+
+export interface TaxCalendarResponse {
+  year: number;
+  as_of: string;
+  upcoming_count: number;
+  overdue_count: number;
+  items: TaxCalendarItem[];
+}
+
+export interface TaxHealthFinding {
+  check_code: string;
+  title: string;
+  severity: "PASS" | "WARN" | "HIGH";
+  current_value: string;
+  threshold: string;
+  detail: string;
+  suggestion: string;
+}
+
+export interface TaxHealthScanSummary {
+  id: string;
+  period: string;
+  score: number;
+  risk_level: "LOW" | "MEDIUM" | "HIGH";
+  total_checks: number;
+  passed_count: number;
+  warn_count: number;
+  high_risk_count: number;
+  created_at: string;
+}
+
+export interface TaxHealthScanDetail extends TaxHealthScanSummary {
+  metrics: Record<string, unknown>;
+  findings: TaxHealthFinding[];
+}
+
+export interface TaxAdapterStatus {
+  direct_filing: {
+    name: string;
+    configured: boolean;
+    mode: string;
+    description: string;
+  };
+  supported_platforms: string[];
+}
+
+export interface TaxVoucherSourceSummary {
+  source_kind: "TAX_FILING" | "STAMP_DUTY";
+  source_id: string;
+  title: string;
+  subtitle: string;
+  period_key: string;
 }
 
 export async function fetchReadyz(): Promise<{

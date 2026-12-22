@@ -77,6 +77,7 @@ const SOURCE_LABELS: Record<string, string> = {
   BANKING: "银行",
   PAYROLL: "薪酬",
   ASSET: "资产",
+  TAX: "税务",
   CLOSING: "结转",
   OPENING: "期初",
   REVERSAL: "红冲",

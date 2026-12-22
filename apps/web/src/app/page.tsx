@@ -77,8 +77,8 @@ const ROADMAP: RoadmapPhase[] = [
   {
     phase: "Phase 7",
     title: "中国全税种核算、风控体检与电子税局申报辅助导出",
-    status: "planned",
-    summary: "小规模/一般纳税人增值税、六税两费、小微企税、印花税与风控预警。",
+    status: "done",
+    summary: "小规模/一般纳税人增值税、六税两费、小微企税、印花税、风控体检与电子税局导出包。",
   },
   {
     phase: "Phase 8",
@@ -128,7 +128,7 @@ export default function HomePage() {
   const [readyzReachable, setReadyzReachable] = useState(false);
   const [readyzError, setReadyzError] = useState<string | undefined>();
   const [meta, setMeta] = useState<StandardsMeta | null>(null);
-  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 6");
+  const [expandedPhase, setExpandedPhase] = useState<string>("Phase 7");
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -327,6 +327,16 @@ export default function HomePage() {
                   <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
                 </Link>
                 <Link
+                  href="/tax"
+                  className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-3 text-xs transition hover:border-emerald-400 hover:bg-emerald-50"
+                >
+                  <span className="flex items-center gap-2 font-medium text-emerald-900">
+                    <Sparkles className="h-4 w-4 text-emerald-600" />
+                    税务申报（全税种/风控体检/导出）
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 text-emerald-500" />
+                </Link>
+                <Link
                   href="/opening-balances"
                   className="flex items-center justify-between rounded-lg border border-slate-200 px-4 py-3 text-xs transition hover:border-teal-400 hover:bg-slate-50"
                 >
@@ -390,7 +400,7 @@ export default function HomePage() {
                   : "--"}
               </div>
               <div className="num mt-0.5 text-[11px] text-slate-500">
-                端口 15432 · 27 张核心财务与安全表
+                端口 15432 · 32 张核心财务与安全表
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4">

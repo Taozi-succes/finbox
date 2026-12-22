@@ -52,7 +52,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/banking", label: "银行流水", icon: Landmark },
   { href: "/assets", label: "固定资产", icon: Layers },
   { href: "/payroll", label: "薪酬个税", icon: Users },
-  { label: "税务申报", icon: Calculator, phase: "P7" },
+  { href: "/tax", label: "税务申报", icon: Calculator },
   { href: "/settings", label: "租户与设置", icon: Settings },
 ];
 
@@ -70,6 +70,7 @@ const FAVORITE_LABELS: Record<string, string> = {
   "/banking": "银行流水",
   "/assets": "固定资产",
   "/payroll": "薪酬个税",
+  "/tax": "税务申报",
   "/settings": "租户设置",
   "/setup": "新建账套",
 };
@@ -424,6 +425,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                         className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         生成月度工资与个税
+                      </Link>
+                    )}
+                    {canEditAux && (
+                      <Link
+                        href="/tax"
+                        onClick={() => setQuickNewOpen(false)}
+                        className="block rounded-lg px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        税务算税与申报
                       </Link>
                     )}
                     {canCreateBook && (

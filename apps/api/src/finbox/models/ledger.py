@@ -65,6 +65,7 @@ class VoucherSourceType(StrEnum):
     BANKING = "BANKING"
     PAYROLL = "PAYROLL"
     ASSET = "ASSET"
+    TAX = "TAX"
     CLOSING = "CLOSING"
     OPENING = "OPENING"
     REVERSAL = "REVERSAL"
@@ -140,7 +141,7 @@ class Voucher(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
         CheckConstraint("period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'", name="period_format"),
         CheckConstraint("status IN ('DRAFT','APPROVED','POSTED')", name="status_valid"),
         CheckConstraint(
-            "source_type IN ('MANUAL','INVOICE','BANKING','PAYROLL','ASSET',"
+            "source_type IN ('MANUAL','INVOICE','BANKING','PAYROLL','ASSET','TAX',"
             "'CLOSING','OPENING','REVERSAL')",
             name="source_type_valid",
         ),

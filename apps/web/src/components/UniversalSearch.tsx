@@ -25,6 +25,7 @@ const NAV_ENTRIES = [
   { label: "银行流水与余额调节表", path: "/banking", hint: "5步状态机、规则归类、互转排除与调节表" },
   { label: "固定资产与折旧", path: "/assets", hint: "卡片台账、月度折旧计提与处置清理" },
   { label: "薪酬社保与个税中心", path: "/payroll", hint: "累计预扣七级算税、扣缴端导出与工资凭证" },
+  { label: "全税种核算与申报中心", path: "/tax", hint: "增值税/企税/印花税算税、风控体检与电子税局导出" },
   { label: "新建企业账套（3 步向导）", path: "/setup", hint: "自动初始化科目与税规" },
   { label: "租户设置与成员权限", path: "/settings", hint: "账套、RBAC、配额与审计日志" },
 ];

@@ -18,6 +18,7 @@ _SOURCE_MODULE_MAP: dict[str, str] = {
     "BANKING": LockModule.BANKING.value,
     "PAYROLL": LockModule.PAYROLL.value,
     "ASSET": LockModule.ASSET.value,
+    "TAX": LockModule.TAX.value,
 }
 
 
