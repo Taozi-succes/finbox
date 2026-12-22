@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "finbox": {
+      "command": "C:/Users/admin/projects/finbox/apps/mcp/.venv/Scripts/finbox-mcp.exe",
+      "args": [],
+      "env": {
+        "FINBOX_API_URL": "http://127.0.0.1:8100",
+        "FINBOX_EMAIL": "your-email@example.com",
+        "FINBOX_PASSWORD": "YOUR_PASSWORD_HERE"
+      }
+    }
+  }
+}

@@ -1,0 +1,24 @@
+# DeepSeek Harness 0.3.0-rc.4 桌面版补丁示例
+# 目标文件：C:\Users\admin\.dsh\profiles\desktop\cordis.patch.yml
+# 说明：0.3.0-rc.4 已内置 @deepseek-ai/dsh-mcp-manager，无需再安装 @deepseek-ai/dsh-mcp-client。
+# 将下面这一段追加到 cordis.patch.yml 顶部 YAML 数组的末尾即可。
+
+- id: mcp-manager
+  name: "@deepseek-ai/dsh-mcp-manager"
+  config:
+    servers:
+      finbox:
+        enabled: true
+        transport: stdio
+        command: "C:/Users/admin/projects/finbox/apps/mcp/.venv/Scripts/finbox-mcp.exe"
+        args: []
+        env:
+          FINBOX_API_URL: "http://127.0.0.1:8100"
+          FINBOX_EMAIL: !!js process.env.FINBOX_EMAIL
+          FINBOX_PASSWORD: !!js process.env.FINBOX_PASSWORD
+          # 也可以直接填你的预签发 Token（二选一）：
+          # FINBOX_ACCESS_TOKEN: !!js process.env.FINBOX_ACCESS_TOKEN
+          # 多账套工作区建议指定默认账套 ID：
+          # FINBOX_DEFAULT_BOOK_ID: !!js process.env.FINBOX_DEFAULT_BOOK_ID
+        toolLoading: eager
+        toolCallTimeoutMs: 45000
