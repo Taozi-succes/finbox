@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finbox.core.responses import ForbiddenAppError
 from finbox.core.scope import bypass_scope
 from finbox.models.book import Book
+from finbox.models.contract import Contract
 from finbox.models.invoice import Invoice
 from finbox.models.ledger import VoucherAttachment
 from finbox.models.tenant import Tenant, TenantMember, TenantStatus
@@ -180,7 +181,16 @@ async def get_tenant_storage_used_bytes(db: AsyncSession, tenant_id: uuid.UUID) 
                 )
             ).scalar_one()
         )
-    return att_bytes + inv_bytes
+        contract_bytes = int(
+            (
+                await db.execute(
+                    select(func.coalesce(func.sum(Contract.file_size), 0)).where(
+                        Contract.tenant_id == tenant_id
+                    )
+                )
+            ).scalar_one()
+        )
+    return att_bytes + inv_bytes + contract_bytes
 
 
 async def enforce_storage_quota(

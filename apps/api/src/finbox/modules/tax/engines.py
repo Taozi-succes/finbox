@@ -16,9 +16,19 @@ _QUARTER_RE = re.compile(r"^([0-9]{4})-Q([1-4])$")
 STAMP_DUTY_ITEM_META: dict[str, tuple[str, str]] = {
     "SALES_PURCHASE": ("买卖合同", "sales_purchase"),
     "TECH_CONTRACT": ("技术合同", "tech_contract"),
+    "PROCESSING": ("承揽合同", "processing"),
     "LEASE_CONTRACT": ("租赁合同", "lease_contract"),
     "LOAN_CONTRACT": ("借款合同", "loan_contract"),
     "CAPITAL_BOOK": ("营业账簿", "capital_book"),
+}
+
+_DEFAULT_STAMP_RATES: dict[str, str] = {
+    "sales_purchase": "0.0003",
+    "tech_contract": "0.0003",
+    "processing": "0.0003",
+    "lease_contract": "0.001",
+    "loan_contract": "0.00005",
+    "capital_book": "0.00025",
 }
 
 
@@ -654,7 +664,7 @@ def calculate_stamp_duty_item(
         rate = (
             to_rate(tax_rate_override)
             if tax_rate_override is not None
-            else to_rate(stamp_rules[meta[1]])
+            else to_rate(stamp_rules.get(meta[1], _DEFAULT_STAMP_RATES[meta[1]]))
         )
     else:
         if tax_rate_override is None:

@@ -17,6 +17,7 @@ from finbox.core.responses import AppException, get_request_id
 from finbox.modules.asset.router import asset_router
 from finbox.modules.auth.router import router as auth_router
 from finbox.modules.banking.router import banking_router
+from finbox.modules.contract.router import contract_router
 from finbox.modules.dashboard.router import dashboard_router
 from finbox.modules.invoice.router import invoice_router
 from finbox.modules.ledger.router import ledger_router
@@ -89,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(report_router, prefix="/api/v1")
     app.include_router(invoice_router, prefix="/api/v1")
     app.include_router(banking_router, prefix="/api/v1")
+    app.include_router(contract_router, prefix="/api/v1")
     app.include_router(asset_router, prefix="/api/v1")
     app.include_router(payroll_router, prefix="/api/v1")
     app.include_router(tax_router, prefix="/api/v1")

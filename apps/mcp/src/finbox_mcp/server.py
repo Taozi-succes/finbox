@@ -706,7 +706,53 @@ async def get_month_end_checklist(period: str = "", book_id: str = "") -> dict[s
     return await _run_with_client(_op)
 
 
-# ---------------- L1 可逆 / 草稿级写入工具（14 个） ----------------
+async def list_contracts(
+    direction: str = "",
+    status: str = "",
+    keyword: str = "",
+    book_id: str = "",
+) -> dict[str, Any]:
+    """[L0 只读] 查询业务合同台账、应收应付进度及小规模季 30 万免税预警。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        bid = await client.resolve_book_id(book_id)
+        return await client.request(
+            "GET",
+            f"/api/v1/books/{bid}/contracts",
+            params={
+                "direction": direction.strip().upper() or None,
+                "status": status.strip().upper() or None,
+                "keyword": keyword.strip() or None,
+            },
+        )
+
+    return await _run_with_client(_op)
+
+
+async def get_contract_detail(contract_id: str, book_id: str = "") -> dict[str, Any]:
+    """[L0 只读] 查询单份合同详情（含分期进度、发票与收付款核销明细）。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        cid = contract_id.strip()
+        if not cid:
+            raise ValueError("contract_id 不能为空")
+        bid = await client.resolve_book_id(book_id)
+        return await client.request("GET", f"/api/v1/books/{bid}/contracts/{cid}")
+
+    return await _run_with_client(_op)
+
+
+async def extract_local_contract(file_path: str, book_id: str = "") -> dict[str, Any]:
+    """[L0 只读提取] 读取本地 .pdf/.docx/.txt 合同原件并预提取关键条款与风险要点（不落库）。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        bid = await client.resolve_book_id(book_id)
+        return await client.extract_contract_file(bid, file_path)
+
+    return await _run_with_client(_op)
+
+
+# ---------------- L1 可逆 / 草稿级写入工具（15 个） ----------------
 
 
 async def _run_bank_pipeline_impl(
@@ -1233,6 +1279,73 @@ async def run_tax_health_scan(
     return await _run_with_client(_op)
 
 
+async def create_contract_draft(
+    title: str,
+    counterparty_name: str,
+    sign_date: str,
+    total_amount: str,
+    direction: str = "SALES",
+    contract_no: str = "",
+    counterparty_tax_no: str = "",
+    tax_rate: str = "",
+    amount_excl_tax: str = "",
+    stamp_duty_item_code: str = "NONE",
+    record_stamp_duty: bool = False,
+    milestones: list[dict[str, Any]] | None = None,
+    remark: str = "",
+    book_id: str = "",
+    idempotency_key: str = "",
+) -> dict[str, Any]:
+    """[L1 草稿写入] 创建业务合同及分期计划台账（金额严格传字符串，默认不联动登记印花税）。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        amt = parse_positive_money(total_amount, field_name="合同含税总额")
+        body: dict[str, Any] = {
+            "title": title.strip(),
+            "contract_no": contract_no.strip(),
+            "direction": direction.strip().upper() or "SALES",
+            "status": "ACTIVE",
+            "counterparty_name": counterparty_name.strip(),
+            "counterparty_tax_no": counterparty_tax_no.strip(),
+            "sign_date": sign_date.strip(),
+            "total_amount": format_money(amt),
+            "stamp_duty_item_code": stamp_duty_item_code.strip().upper() or "NONE",
+            "record_stamp_duty": bool(record_stamp_duty),
+            "remark": remark.strip(),
+            "milestones": [],
+        }
+        if str(tax_rate).strip():
+            body["tax_rate"] = str(tax_rate).strip()
+        if str(amount_excl_tax).strip():
+            excl = parse_non_negative_money(amount_excl_tax, field_name="不含税金额")
+            body["amount_excl_tax"] = format_money(excl)
+        if milestones:
+            parsed_ms: list[dict[str, Any]] = []
+            for idx, m in enumerate(milestones, start=1):
+                m_amt = parse_positive_money(m.get("planned_amount"), field_name="分期计划金额")
+                item: dict[str, Any] = {
+                    "stage_no": int(m.get("stage_no") or idx),
+                    "name": str(m.get("name") or f"第{idx}期").strip(),
+                    "planned_amount": format_money(m_amt),
+                    "trigger_condition": str(m.get("trigger_condition") or "").strip(),
+                }
+                if m.get("ratio_pct") not in (None, ""):
+                    item["ratio_pct"] = str(m["ratio_pct"]).strip()
+                if m.get("due_date"):
+                    item["due_date"] = str(m["due_date"]).strip()
+                parsed_ms.append(item)
+            body["milestones"] = parsed_ms
+        bid = await client.resolve_book_id(book_id)
+        return await client.request(
+            "POST",
+            f"/api/v1/books/{bid}/contracts",
+            json_body=body,
+            idempotency_key=idempotency_key.strip() or None,
+        )
+
+    return await _run_with_client(_op)
+
+
 # ---------------- 可选 L2 不可逆写入工具（默认关闭，需显式开启双闸门） ----------------
 
 
@@ -1420,7 +1533,7 @@ def create_mcp_server(*, allow_l2_post: bool | None = None) -> MCPServer:
     )
     server = MCPServer("finbox", instructions=instructions)
 
-    # L0 只读工具（20 个）
+    # L0 只读工具（23 个）
     for fn in (
         get_workspace_info,
         list_accounts,
@@ -1442,10 +1555,13 @@ def create_mcp_server(*, allow_l2_post: bool | None = None) -> MCPServer:
         get_owner_capital,
         get_tax_filing_guide,
         simulate_owner_compensation,
+        list_contracts,
+        get_contract_detail,
+        extract_local_contract,
     ):
         server.tool(annotations=_RO)(fn)
 
-    # L1 草稿 / 可逆写入工具（14 个）
+    # L1 草稿 / 可逆写入工具（15 个）
     for fn in (
         create_voucher_draft,
         create_owner_transaction_draft,
@@ -1457,6 +1573,7 @@ def create_mcp_server(*, allow_l2_post: bool | None = None) -> MCPServer:
         generate_bank_vouchers_draft,
         upload_local_invoices,
         run_tax_health_scan,
+        create_contract_draft,
     ):
         server.tool(annotations=_L1_WRITE)(fn)
 

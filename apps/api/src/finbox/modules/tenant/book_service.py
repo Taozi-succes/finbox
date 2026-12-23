@@ -39,6 +39,12 @@ from finbox.models.asset import DepreciationRecord, FixedAsset, FixedAssetChange
 from finbox.models.auth import IdempotencyRecord
 from finbox.models.banking import BankAccount, BankClassificationRule, BankTransaction
 from finbox.models.book import AuxiliaryItem, Book, FiscalPeriod
+from finbox.models.contract import (
+    Contract,
+    ContractInvoiceLink,
+    ContractMilestone,
+    ContractPaymentLink,
+)
 from finbox.models.invoice import Invoice, InvoiceItem
 from finbox.models.ledger import (
     Account,
@@ -921,9 +927,27 @@ async def purge_book_records(db: AsyncSession, book_id: uuid.UUID) -> list[str]:
                 )
             )
         ).scalars().all()
-        for k in (*att_keys, *inv_keys, *bank_keys):
+        contract_keys = (
+            await db.execute(
+                select(Contract.storage_key).where(
+                    Contract.book_id == book_id,
+                    Contract.storage_key.is_not(None),
+                )
+            )
+        ).scalars().all()
+        for k in (*att_keys, *inv_keys, *bank_keys, *contract_keys):
             if k:
                 s3_keys.add(k)
+
+        # 0. 业务合同及核销关联（须在删除税务/银行/发票前清理）
+        await db.execute(
+            delete(ContractPaymentLink).where(ContractPaymentLink.book_id == book_id)
+        )
+        await db.execute(
+            delete(ContractInvoiceLink).where(ContractInvoiceLink.book_id == book_id)
+        )
+        await db.execute(delete(ContractMilestone).where(ContractMilestone.book_id == book_id))
+        await db.execute(delete(Contract).where(Contract.book_id == book_id))
 
         # 1. 税务中心与股东往来/实缴资本
         await db.execute(delete(TaxFilingChecklist).where(TaxFilingChecklist.book_id == book_id))

@@ -2133,6 +2133,193 @@ export interface MonthEndChecklistResponse {
   steps: MonthEndStepItem[];
 }
 
+export type ContractDirection = "SALES" | "PURCHASE";
+export type ContractStatus = "DRAFT" | "ACTIVE" | "COMPLETED" | "TERMINATED";
+export type ContractStampDutyItemCode =
+  | "SALES_PURCHASE"
+  | "TECH_CONTRACT"
+  | "PROCESSING"
+  | "LEASE_CONTRACT"
+  | "LOAN_CONTRACT"
+  | "NONE";
+export type ContractPaymentChannel =
+  | "CORPORATE_BANK"
+  | "PERSONAL_WECHAT"
+  | "PERSONAL_ALIPAY"
+  | "CASH"
+  | "OTHER";
+
+export interface ContractMilestoneItem {
+  id: string;
+  stage_no: number;
+  name: string;
+  ratio_pct: string | null;
+  planned_amount: string;
+  due_date: string | null;
+  trigger_condition: string;
+  paid_amount: string;
+  remaining_amount: string;
+  status: "PENDING" | "PARTIAL" | "PAID" | "OVERDUE";
+}
+
+export interface ContractInvoiceLinkItem {
+  id: string;
+  invoice_id: string;
+  invoice_no: string;
+  issue_date: string;
+  direction: string;
+  counterparty_name: string;
+  invoice_total_amount: string;
+  is_red_letter: boolean;
+  allocated_amount: string;
+  note: string;
+  created_at: string;
+}
+
+export interface ContractPaymentLinkItem {
+  id: string;
+  milestone_id: string | null;
+  milestone_name: string | null;
+  bank_transaction_id: string | null;
+  bank_summary: string | null;
+  bank_counterparty_name: string | null;
+  payment_date: string;
+  amount: string;
+  channel: ContractPaymentChannel;
+  note: string;
+  created_at: string;
+}
+
+export interface ContractSummaryMetrics {
+  sales_total: string;
+  sales_invoiced: string;
+  sales_uninvoiced: string;
+  sales_paid: string;
+  sales_unpaid: string;
+  sales_ar_balance: string;
+  sales_overdue: string;
+  purchase_total: string;
+  purchase_unpaid: string;
+  purchase_ap_balance: string;
+  active_count: number;
+  stamp_duty_linked_count: number;
+  small_scale_quarter_key: string | null;
+  small_scale_quarter_invoiced_excl_tax: string | null;
+  small_scale_quarter_remaining_exempt: string | null;
+  small_scale_active_sales_uninvoiced_excl_tax: string | null;
+  small_scale_exceed_warning: boolean;
+}
+
+export interface ContractListItem {
+  id: string;
+  contract_no: string;
+  title: string;
+  direction: ContractDirection;
+  status: ContractStatus;
+  counterparty_name: string;
+  counterparty_tax_no: string;
+  sign_date: string;
+  start_date: string | null;
+  end_date: string | null;
+  total_amount: string;
+  tax_rate: string | null;
+  amount_excl_tax: string;
+  tax_amount: string;
+  invoiced_amount: string;
+  uninvoiced_amount: string;
+  paid_amount: string;
+  unpaid_amount: string;
+  ar_ap_balance: string;
+  overdue_amount: string;
+  stamp_duty_item_code: ContractStampDutyItemCode | null;
+  stamp_duty_entry_id: string | null;
+  file_name: string | null;
+  file_format: string | null;
+  has_file: boolean;
+  milestone_count: number;
+  invoice_count: number;
+  payment_count: number;
+  created_at: string;
+}
+
+export interface ContractListResponse {
+  summary: ContractSummaryMetrics;
+  items: ContractListItem[];
+}
+
+export interface ContractDetailResponse extends ContractListItem {
+  aux_item_id: string | null;
+  file_size: number;
+  ai_extracted_summary: Record<string, unknown>;
+  remark: string;
+  milestones: ContractMilestoneItem[];
+  invoice_links: ContractInvoiceLinkItem[];
+  payment_links: ContractPaymentLinkItem[];
+}
+
+export interface CandidateInvoiceItem {
+  invoice_id: string;
+  invoice_no: string;
+  issue_date: string;
+  direction: string;
+  counterparty_name: string;
+  total_amount: string;
+  allocated_amount: string;
+  remaining_amount: string;
+  is_red_letter: boolean;
+  counterparty_match: boolean;
+}
+
+export interface CandidateBankTxnItem {
+  bank_transaction_id: string;
+  txn_date: string;
+  direction: string;
+  counterparty_name: string;
+  summary: string;
+  amount: string;
+  allocated_amount: string;
+  remaining_amount: string;
+  counterparty_match: boolean;
+}
+
+export interface ContractCandidatesResponse {
+  invoices: CandidateInvoiceItem[];
+  bank_transactions: CandidateBankTxnItem[];
+}
+
+export interface ExtractedMilestoneItem {
+  stage_no: number;
+  name: string;
+  ratio_pct: string | null;
+  planned_amount: string;
+  due_date: string | null;
+  trigger_condition: string;
+}
+
+export interface ContractExtractResponse {
+  engine: "LLM" | "RULES" | "EMPTY";
+  file_name: string;
+  file_format: string;
+  title: string;
+  contract_no: string;
+  direction: ContractDirection;
+  counterparty_name: string;
+  counterparty_tax_no: string;
+  sign_date: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  total_amount: string | null;
+  tax_rate: string | null;
+  amount_excl_tax: string | null;
+  tax_amount: string | null;
+  tax_included_explicitly: boolean;
+  stamp_duty_item_code: ContractStampDutyItemCode;
+  milestones: ExtractedMilestoneItem[];
+  risk_notes: string[];
+  excerpt: string;
+  warning_message: string | null;
+}
+
 export async function fetchReadyz(): Promise<{
   ok: boolean;
   reachable: boolean;

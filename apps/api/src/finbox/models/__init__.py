@@ -31,6 +31,16 @@ from finbox.models.book import (
     TaxpayerType,
     VatFilingFrequency,
 )
+from finbox.models.contract import (
+    Contract,
+    ContractDirection,
+    ContractInvoiceLink,
+    ContractMilestone,
+    ContractPaymentChannel,
+    ContractPaymentLink,
+    ContractStampDutyItem,
+    ContractStatus,
+)
 from finbox.models.invoice import (
     Invoice,
     InvoiceDirection,
@@ -122,6 +132,14 @@ __all__ = [
     "CitFilingFrequency",
     "CitRateMode",
     "CityTier",
+    "Contract",
+    "ContractDirection",
+    "ContractInvoiceLink",
+    "ContractMilestone",
+    "ContractPaymentChannel",
+    "ContractPaymentLink",
+    "ContractStampDutyItem",
+    "ContractStatus",
     "DepreciationMethod",
     "DepreciationRecord",
     "Employee",

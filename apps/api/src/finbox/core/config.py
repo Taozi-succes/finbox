@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     license_file_path: str = ""
     machine_fingerprint_override: str = ""
 
+    # 可选 LLM 兼容接口（用于合同条款智能提取；未配置时自动降级到内置规则引擎）
+    finbox_llm_api_key: str = ""
+    finbox_llm_base_url: str = "https://api.deepseek.com/v1"
+    finbox_llm_model: str = "deepseek-chat"
+    finbox_llm_timeout_seconds: float = 25.0
+
     api_host: str = "127.0.0.1"
     api_port: int = 8100
     cors_origins: str = "http://localhost:3100,http://127.0.0.1:3100"

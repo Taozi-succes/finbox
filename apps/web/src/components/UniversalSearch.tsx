@@ -23,6 +23,7 @@ const NAV_ENTRIES = [
   { label: "账簿", path: "/ledgers", keywords: "余额表 明细账 总账 序时账 多栏账 六大" },
   { label: "财务报表", path: "/reports", keywords: "资产负债表 利润表 现金流量表 三大 三表" },
   { label: "数电票", path: "/invoices", keywords: "发票 解析中心 xml pdf ofd" },
+  { label: "业务合同", path: "/contracts", keywords: "合同 应收 应付 核销 印花税 对账单" },
   { label: "银行流水", path: "/banking", keywords: "网银 对账 调节表" },
   { label: "股东往来", path: "/owner", keywords: "股东 垫付 报销 借款 公私往来 2241 1221" },
   { label: "固定资产", path: "/assets", keywords: "折旧 卡片 处置" },

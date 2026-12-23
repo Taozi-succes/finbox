@@ -32,16 +32,20 @@ from finbox_mcp.server import (
     create_aux_item,
     create_bank_account,
     create_bank_rule,
+    create_contract_draft,
     create_owner_transaction_draft,
     create_voucher_draft,
+    extract_local_contract,
     generate_bank_vouchers_draft,
     generate_invoice_vouchers_draft,
     get_bank_reconciliation,
     get_closing_preview,
+    get_contract_detail,
     get_month_end_checklist,
     get_owner_capital,
     get_voucher_detail,
     list_bank_rules,
+    list_contracts,
     run_bank_pipeline,
     set_client_override,
     simulate_owner_compensation,
@@ -50,7 +54,7 @@ from finbox_mcp.server import (
 )
 
 DEFAULT_EXPECTED_TOOLS = {
-    # L0 只读（20）
+    # L0 只读（23）
     "get_workspace_info",
     "list_accounts",
     "list_aux_items",
@@ -71,7 +75,10 @@ DEFAULT_EXPECTED_TOOLS = {
     "get_owner_capital",
     "get_tax_filing_guide",
     "simulate_owner_compensation",
-    # L1 草稿 / 可逆写入（14）
+    "list_contracts",
+    "get_contract_detail",
+    "extract_local_contract",
+    # L1 草稿 / 可逆写入（15）
     "create_voucher_draft",
     "create_owner_transaction_draft",
     "create_aux_item",
@@ -86,6 +93,7 @@ DEFAULT_EXPECTED_TOOLS = {
     "update_tax_checklist",
     "calculate_tax_preview",
     "run_tax_health_scan",
+    "create_contract_draft",
 }
 
 EXPECTED_PROMPTS = {
@@ -747,7 +755,69 @@ async def test_option_d_read_only_mcp_tools() -> None:
         await client.aclose()
 
 
-async def test_live_stdio_mcp_default_mode_34_tools_and_5_prompts() -> None:
+async def test_contract_mcp_tools(tmp_path: Path) -> None:
+    sample = tmp_path / "tech_contract.txt"
+    sample.write_text("技术开发合同\n甲方：测试客户\n合同总金额：10000.00元", encoding="utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/books":
+            return _ok(
+                [
+                    {
+                        "id": "book-1",
+                        "name": "星辰OPC",
+                        "status": "ACTIVE",
+                        "current_period": "2026-12",
+                    }
+                ]
+            )
+        if request.url.path == "/api/v1/books/book-1/contracts" and request.method == "GET":
+            return _ok({"summary": {"sales_total": "10000.00"}, "items": []})
+        if request.url.path == "/api/v1/books/book-1/contracts/c-1":
+            return _ok({"id": "c-1", "contract_no": "HT-202612-0001"})
+        if request.url.path == "/api/v1/books/book-1/contracts/extract":
+            return _ok({"engine": "RULES", "title": "技术开发合同", "total_amount": "10000.00"})
+        if request.url.path == "/api/v1/books/book-1/contracts" and request.method == "POST":
+            body = json.loads(request.content.decode("utf-8"))
+            assert body["total_amount"] == "10000.00"
+            assert body["record_stamp_duty"] is False
+            return _ok({"id": "c-1", "contract_no": "HT-202612-0001"})
+        return httpx.Response(404)
+
+    client = FinBoxApiClient(
+        FinBoxMcpConfig(access_token="tok-static"),
+        transport=httpx.MockTransport(handler),
+    )
+    set_client_override(client)
+    try:
+        listed = await list_contracts()
+        assert listed["summary"]["sales_total"] == "10000.00"
+
+        detail = await get_contract_detail("c-1")
+        assert detail["contract_no"] == "HT-202612-0001"
+
+        ext = await extract_local_contract(str(sample))
+        assert ext["engine"] == "RULES"
+
+        bad = await create_contract_draft(
+            "技术开发合同", "测试客户", "2026-12-20", 10000.0  # type: ignore[arg-type]
+        )
+        assert bad["error_code"] == "VALIDATION_ERROR"
+
+        created = await create_contract_draft(
+            "技术开发合同",
+            "测试客户",
+            "2026-12-20",
+            "10000.00",
+            stamp_duty_item_code="TECH_CONTRACT",
+        )
+        assert created["id"] == "c-1"
+    finally:
+        set_client_override(None)
+        await client.aclose()
+
+
+async def test_live_stdio_mcp_default_mode_38_tools_and_5_prompts() -> None:
     env = dict(os.environ)
     env.pop("FINBOX_MCP_ALLOW_POST", None)
     params = StdioServerParameters(command=sys.executable, args=["-m", "finbox_mcp"], env=env)
@@ -772,7 +842,7 @@ async def test_live_stdio_mcp_default_mode_34_tools_and_5_prompts() -> None:
         assert {p.name for p in prompts_res.prompts} == EXPECTED_PROMPTS
 
 
-async def test_live_stdio_mcp_l2_opt_in_35_tools() -> None:
+async def test_live_stdio_mcp_l2_opt_in_39_tools() -> None:
     env = dict(os.environ)
     env["FINBOX_MCP_ALLOW_POST"] = "true"
     params = StdioServerParameters(command=sys.executable, args=["-m", "finbox_mcp"], env=env)

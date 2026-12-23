@@ -99,6 +99,7 @@
       "rules": {
         "sales_purchase": "0.0003",
         "tech_contract": "0.0003",
+        "processing": "0.0003",
         "lease_contract": "0.001",
         "loan_contract": "0.00005",
         "capital_book": "0.00025",

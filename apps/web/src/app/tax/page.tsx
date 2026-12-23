@@ -64,6 +64,7 @@ const ADJ_CAT_LABELS: Record<string, string> = {
 const STAMP_ITEMS = [
   { code: "SALES_PURCHASE", label: "买卖合同（0.03%）" },
   { code: "TECH_CONTRACT", label: "技术合同（0.03%）" },
+  { code: "PROCESSING", label: "承揽合同（0.03%）" },
   { code: "LEASE_CONTRACT", label: "租赁合同（0.10%）" },
   { code: "LOAN_CONTRACT", label: "借款合同（0.005%）" },
   { code: "CAPITAL_BOOK", label: "营业账簿（0.025%）" },

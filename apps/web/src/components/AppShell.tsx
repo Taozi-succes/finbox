@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
+  FileCheck2,
   FileSpreadsheet,
   FileText,
   Keyboard,
@@ -76,6 +77,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: "票据与资金",
     items: [
       { href: "/invoices", label: "数电票", icon: FileSpreadsheet },
+      { href: "/contracts", label: "业务合同", icon: FileCheck2 },
       { href: "/banking", label: "银行流水", icon: Landmark },
       { href: "/owner", label: "股东往来", icon: Wallet },
     ],
@@ -126,6 +128,7 @@ const FAVORITE_LABELS: Record<string, string> = {
   "/ledgers": "账簿",
   "/reports": "财务报表",
   "/invoices": "数电票",
+  "/contracts": "业务合同",
   "/banking": "银行流水",
   "/owner": "股东往来",
   "/assets": "固定资产",

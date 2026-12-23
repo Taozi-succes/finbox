@@ -62,6 +62,17 @@ def build_bank_statement_key(
     return f"tenants/{tenant_id}/books/{book_id}/banking/{batch_id}_{safe}"
 
 
+def build_contract_file_key(
+    tenant_id: uuid.UUID,
+    book_id: uuid.UUID,
+    contract_id: uuid.UUID,
+    file_name: str,
+) -> str:
+    """生成隔离到租户/账套/业务合同维度的原件对象存储键。"""
+    safe = sanitize_filename(file_name)
+    return f"tenants/{tenant_id}/books/{book_id}/contracts/{contract_id}_{safe}"
+
+
 def _object_url(key: str) -> str:
     settings = get_settings()
     endpoint = settings.s3_endpoint_url.rstrip("/")

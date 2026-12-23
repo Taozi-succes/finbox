@@ -16,14 +16,19 @@ logger = logging.getLogger("finbox_mcp.client")
 
 ALLOWED_INVOICE_EXTENSIONS = frozenset({".xml", ".ofd", ".pdf"})
 ALLOWED_BANK_STATEMENT_EXTENSIONS = frozenset({".csv", ".xlsx"})
+ALLOWED_CONTRACT_EXTENSIONS = frozenset({".pdf", ".docx", ".txt", ".md"})
 MAX_INVOICE_BATCH_FILES = 50
 MAX_INVOICE_FILE_BYTES = 20 * 1024 * 1024
 MAX_BANK_STATEMENT_FILE_BYTES = 20 * 1024 * 1024
+MAX_CONTRACT_FILE_BYTES = 20 * 1024 * 1024
 
 _MIME_FALLBACKS = {
     ".xml": "application/xml",
     ".ofd": "application/ofd",
     ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
     ".csv": "text/csv",
     ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
@@ -213,6 +218,50 @@ def validate_bank_statement_file(raw_path: str) -> Path:
             status_code=422,
         )
     if size > MAX_BANK_STATEMENT_FILE_BYTES:
+        raise FinBoxApiError(
+            f"文件超过 20MB 上限：{p.name}",
+            error_code="FILE_TOO_LARGE",
+            status_code=422,
+        )
+    return p
+
+
+def validate_contract_file(raw_path: str) -> Path:
+    """校验本地业务合同原件路径、格式（.pdf/.docx/.txt/.md）与大小上限（20MB）。"""
+    cleaned = (raw_path or "").strip()
+    if not cleaned:
+        raise FinBoxApiError(
+            "请提供本地合同原件文件路径（.pdf / .docx / .txt）",
+            error_code="EMPTY_FILE_LIST",
+            status_code=422,
+        )
+    p = Path(cleaned).expanduser().resolve()
+    if not p.exists():
+        raise FinBoxApiError(
+            f"本地路径不存在：{raw_path}",
+            error_code="FILE_NOT_FOUND",
+            status_code=404,
+        )
+    if not p.is_file():
+        raise FinBoxApiError(
+            f"仅支持单个合同文件：{raw_path}",
+            error_code="INVALID_PATH",
+            status_code=422,
+        )
+    if p.suffix.lower() not in ALLOWED_CONTRACT_EXTENSIONS:
+        raise FinBoxApiError(
+            f"不支持的合同格式（仅支持 .pdf / .docx / .txt / .md）：{p.name}",
+            error_code="UNSUPPORTED_FILE_TYPE",
+            status_code=422,
+        )
+    size = p.stat().st_size
+    if size == 0:
+        raise FinBoxApiError(
+            f"文件内容为空：{p.name}",
+            error_code="EMPTY_FILE",
+            status_code=422,
+        )
+    if size > MAX_CONTRACT_FILE_BYTES:
         raise FinBoxApiError(
             f"文件超过 20MB 上限：{p.name}",
             error_code="FILE_TOO_LARGE",
@@ -490,3 +539,14 @@ class FinBoxApiClient:
             form_data={"bank_account_id": resolved_bank_id, "bank_preset": preset},
         )
         return resolved_bank_id, data
+
+    async def extract_contract_file(self, book_id: str, file_path: str) -> Any:
+        path = validate_contract_file(file_path)
+        ext = path.suffix.lower()
+        guessed, _ = mimetypes.guess_type(path.name)
+        mime = guessed or _MIME_FALLBACKS.get(ext, "application/octet-stream")
+        return await self.request(
+            "POST",
+            f"/api/v1/books/{book_id}/contracts/extract",
+            files=[("file", (path.name, path.read_bytes(), mime))],
+        )
