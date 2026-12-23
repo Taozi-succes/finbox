@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { OwnerCompSimTab } from "@/components/OwnerCompSimTab";
 import { TaxFilingGuideTab } from "@/components/TaxFilingGuideTab";
 import { useToast } from "@/components/ToastProvider";
 import { VoucherDetailDrawer } from "@/components/VoucherDetailDrawer";
@@ -101,7 +102,24 @@ export default function TaxCenterPage() {
   const canChief = role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT";
   const hasHealthScan = Boolean(tenant?.features?.includes("TAX_HEALTH_SCAN"));
 
-  const [tab, setTab] = useState<"vat" | "cit" | "stamp" | "health" | "calendar" | "guide">("vat");
+  const [tab, setTab] = useState<
+    "vat" | "cit" | "stamp" | "health" | "calendar" | "guide" | "comp"
+  >("vat");
+
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("tab");
+    if (
+      raw === "vat" ||
+      raw === "cit" ||
+      raw === "stamp" ||
+      raw === "health" ||
+      raw === "calendar" ||
+      raw === "guide" ||
+      raw === "comp"
+    ) {
+      setTab(raw);
+    }
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -870,6 +888,7 @@ export default function TaxCenterPage() {
             { value: "health", label: "税务风控体检" },
             { value: "calendar", label: "征期日历与税规配置" },
             { value: "guide", label: "报税清单与填表" },
+            { value: "comp", label: "发薪与分红测算" },
           ]}
           onChange={setTab}
         />
@@ -1825,6 +1844,9 @@ export default function TaxCenterPage() {
             canEdit={canEdit}
           />
         )}
+
+        {/* 页签 7：老板发薪与分红税负模拟器 */}
+        {tab === "comp" && bookId && <OwnerCompSimTab bookId={bookId} />}
       </div>
       )}
 

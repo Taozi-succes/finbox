@@ -409,3 +409,61 @@ class UpdateTaxChecklistRequest(BaseModel):
     is_zero_filing: bool = False
     receipt_no: str = Field(default="", max_length=64)
     note: str = Field(default="", max_length=500)
+
+
+class OwnerCompensationSimRequest(BaseModel):
+    pre_tax_profit_before_salary: Decimal
+    annual_social_security_personal: Decimal = Decimal("0.00")
+    annual_social_security_company: Decimal = Decimal("0.00")
+    annual_special_additional_deduction: Decimal = Decimal("0.00")
+    annual_basic_deduction: Decimal = Decimal("60000.00")
+    cit_small_low_profit_eligible: bool = True
+    custom_monthly_salary: Decimal | None = None
+    custom_annual_bonus: Decimal | None = None
+
+    @field_validator(
+        "pre_tax_profit_before_salary",
+        "annual_social_security_personal",
+        "annual_social_security_company",
+        "annual_special_additional_deduction",
+        "annual_basic_deduction",
+        mode="before",
+    )
+    @classmethod
+    def _val_non_neg(cls, v: Any) -> Decimal:
+        return _parse_money(v, allow_zero=True)
+
+    @field_validator("custom_monthly_salary", "custom_annual_bonus", mode="before")
+    @classmethod
+    def _val_opt_non_neg(cls, v: Any) -> Decimal | None:
+        if v is None or v == "":
+            return None
+        return _parse_money(v, allow_zero=True)
+
+
+class OwnerCompensationPlanItem(BaseModel):
+    plan_code: str
+    plan_label: str
+    monthly_salary: str
+    annual_salary: str
+    annual_bonus: str
+    company_taxable_profit: str
+    cit_tax: str
+    distributable_dividend: str
+    dividend_iit: str
+    salary_iit: str
+    bonus_iit: str
+    total_tax: str
+    net_to_owner: str
+    effective_tax_rate_pct: str
+    saved_vs_all_dividend: str
+    is_recommended: bool
+
+
+class OwnerCompensationSimResponse(BaseModel):
+    pre_tax_profit_before_salary: str
+    deduction_total: str
+    cit_small_low_profit_eligible: bool
+    recommended_plan_code: str
+    recommendation_summary: str
+    plans: list[OwnerCompensationPlanItem]

@@ -2041,6 +2041,98 @@ export interface TaxFilingGuideResponse {
   items: TaxFilingGuideItem[];
 }
 
+export type OwnerCapitalMethod = "MONETARY" | "INTANGIBLE" | "EQUIPMENT" | "OTHER";
+
+export interface OwnerCapitalProfileItem {
+  subscribed_capital: string;
+  established_date: string | null;
+  paid_in_deadline: string | null;
+  shareholder_name: string;
+  note: string;
+}
+
+export interface OwnerCapitalSummaryMetrics {
+  subscribed_capital: string;
+  paid_in_total: string;
+  remaining_capital: string;
+  completion_ratio_pct: string;
+  days_to_deadline: number | null;
+  is_overdue: boolean;
+  equity_account_code: string;
+  ledger_equity_credit_balance: string;
+  contribution_count: number;
+  unvouchered_count: number;
+}
+
+export interface OwnerCapitalContributionItem {
+  id: string;
+  contribution_date: string;
+  period: string;
+  shareholder_name: string;
+  method: OwnerCapitalMethod;
+  amount: string;
+  bank_account_code: string;
+  bank_receipt_no: string;
+  summary: string;
+  status: "DRAFT" | "VOUCHERED";
+  voucher_id: string | null;
+  voucher_no_display: string | null;
+  stamp_duty_entry_id: string | null;
+  created_at: string;
+}
+
+export interface OwnerCapitalResponse {
+  profile: OwnerCapitalProfileItem;
+  summary: OwnerCapitalSummaryMetrics;
+  contributions: OwnerCapitalContributionItem[];
+}
+
+export interface OwnerCompensationPlanItem {
+  plan_code: string;
+  plan_label: string;
+  monthly_salary: string;
+  annual_salary: string;
+  annual_bonus: string;
+  company_taxable_profit: string;
+  cit_tax: string;
+  distributable_dividend: string;
+  dividend_iit: string;
+  salary_iit: string;
+  bonus_iit: string;
+  total_tax: string;
+  net_to_owner: string;
+  effective_tax_rate_pct: string;
+  saved_vs_all_dividend: string;
+  is_recommended: boolean;
+}
+
+export interface OwnerCompensationSimResponse {
+  pre_tax_profit_before_salary: string;
+  deduction_total: string;
+  cit_small_low_profit_eligible: boolean;
+  recommended_plan_code: string;
+  recommendation_summary: string;
+  plans: OwnerCompensationPlanItem[];
+}
+
+export interface MonthEndStepItem {
+  step_no: number;
+  code: string;
+  title: string;
+  status: "DONE" | "ACTION_NEEDED" | "WARNING";
+  metric_text: string;
+  action_label: string;
+  action_href: string;
+}
+
+export interface MonthEndChecklistResponse {
+  period: string;
+  completed_steps: number;
+  total_steps: number;
+  ready_to_close: boolean;
+  steps: MonthEndStepItem[];
+}
+
 export async function fetchReadyz(): Promise<{
   ok: boolean;
   reachable: boolean;

@@ -16,7 +16,9 @@ from finbox.core.responses import (
     ConflictAppError,
     NotFoundAppError,
 )
+from finbox.models.banking import BankTransaction
 from finbox.models.book import Book, FiscalPeriod
+from finbox.models.invoice import Invoice, InvoiceStatus
 from finbox.models.ledger import (
     Account,
     PeriodAccountBalance,
@@ -25,6 +27,7 @@ from finbox.models.ledger import (
     VoucherSourceType,
     VoucherStatus,
 )
+from finbox.models.owner import OwnerTransaction, OwnerTxStatus, OwnerTxType
 from finbox.modules.ledger.balance_service import apply_voucher_to_balances
 from finbox.modules.ledger.locks_service import (
     find_blocking_lock,
@@ -36,6 +39,8 @@ from finbox.modules.ledger.schemas import (
     ClosingCheckItem,
     ClosingPreviewResponse,
     FiscalPeriodResponse,
+    MonthEndChecklistResponse,
+    MonthEndStepItem,
     PnlTransferPreview,
     ReopenPeriodResponse,
 )
@@ -1144,3 +1149,175 @@ async def reopen_period(
             removed_next_period=next_period,
             removed_closing_voucher_count=len(removed_nos),
         )
+
+
+async def get_month_end_checklist(
+    db: AsyncSession, *, book: Book, period: str
+) -> MonthEndChecklistResponse:
+    """汇总月底 5 分钟关账向导五步状态（股东往来 -> 票据流水 -> 过账 -> 结转 -> 报税）。"""
+    from finbox.modules.report.statement_service import compute_report_reconciliation
+    from finbox.modules.tax.service import get_tax_filing_guide
+
+    owner_draft = int(
+        (
+            await db.execute(
+                select(func.count(OwnerTransaction.id)).where(
+                    OwnerTransaction.book_id == book.id,
+                    OwnerTransaction.period == period,
+                    OwnerTransaction.status == OwnerTxStatus.DRAFT.value,
+                )
+            )
+        ).scalar_one()
+    )
+    owner_missing_inv = int(
+        (
+            await db.execute(
+                select(func.count(OwnerTransaction.id)).where(
+                    OwnerTransaction.book_id == book.id,
+                    OwnerTransaction.period == period,
+                    OwnerTransaction.tx_type == OwnerTxType.ADVANCE_EXPENSE.value,
+                    OwnerTransaction.has_invoice.is_(False),
+                )
+            )
+        ).scalar_one()
+    )
+    if owner_draft > 0:
+        s1_status = "ACTION_NEEDED"
+        s1_text = f"待生凭证 {owner_draft} 笔 · 待补票 {owner_missing_inv} 笔"
+    elif owner_missing_inv > 0:
+        s1_status, s1_text = "WARNING", f"待补发票 {owner_missing_inv} 笔"
+    else:
+        s1_status, s1_text = "DONE", "本期无待处理垫付或欠票"
+
+    pending_inv = int(
+        (
+            await db.execute(
+                select(func.count(Invoice.id)).where(
+                    Invoice.book_id == book.id,
+                    Invoice.period == period,
+                    Invoice.status == InvoiceStatus.PENDING.value,
+                )
+            )
+        ).scalar_one()
+    )
+    pending_bank = int(
+        (
+            await db.execute(
+                select(func.count(BankTransaction.id)).where(
+                    BankTransaction.book_id == book.id,
+                    BankTransaction.period == period,
+                    BankTransaction.voucher_id.is_(None),
+                    BankTransaction.status.notin_(("IGNORED", "INTERNAL_TRANSFER")),
+                )
+            )
+        ).scalar_one()
+    )
+    if pending_inv == 0 and pending_bank == 0:
+        s2_status, s2_text = "DONE", "票据与流水均已入账"
+        s2_href, s2_label = "/invoices", "查看票据"
+    elif pending_inv == 0 and pending_bank > 0:
+        s2_status, s2_text = "ACTION_NEEDED", f"待入账流水 {pending_bank} 笔"
+        s2_href, s2_label = "/banking", "处理流水"
+    else:
+        s2_status = "ACTION_NEEDED"
+        s2_text = f"待入账发票 {pending_inv} 张 · 待入账流水 {pending_bank} 笔"
+        s2_href, s2_label = "/invoices", "处理票据"
+
+    unposted_vouchers = int(
+        (
+            await db.execute(
+                select(func.count(Voucher.id)).where(
+                    Voucher.book_id == book.id,
+                    Voucher.period == period,
+                    Voucher.status.in_((VoucherStatus.DRAFT.value, VoucherStatus.APPROVED.value)),
+                )
+            )
+        ).scalar_one()
+    )
+    if unposted_vouchers == 0:
+        s3_status, s3_text = "DONE", "本期凭证已全部过账"
+    else:
+        s3_status, s3_text = "ACTION_NEEDED", f"未过账凭证 {unposted_vouchers} 张"
+
+    preview = await preview_period_closing(db, book=book, period=period)
+    recon = await compute_report_reconciliation(db, book=book, period=period)
+    if preview.period_status in ("CLOSED", "LOCKED"):
+        status_cn = "已锁账" if preview.period_status == "LOCKED" else "已结账"
+        if recon.all_passed:
+            s4_status, s4_text = "DONE", f"{period} {status_cn} · 勾稽正常"
+        else:
+            s4_status, s4_text = "WARNING", f"{period} {status_cn} · 报表存在勾稽差异"
+    elif preview.can_close and recon.all_passed:
+        s4_status, s4_text = "WARNING", "结转前置与勾稽已就绪，待执行结账"
+    elif not recon.all_passed:
+        s4_status, s4_text = "ACTION_NEEDED", "财务报表存在勾稽差异，请核对"
+    else:
+        blocker_cnt = sum(1 for c in preview.checks if c.severity == "BLOCKER" and not c.passed)
+        s4_status, s4_text = "ACTION_NEEDED", f"存在 {blocker_cnt} 项结账阻断"
+
+    guide = await get_tax_filing_guide(db, book=book, period=period)
+    if guide.total_required_count > 0 and guide.completed_count >= guide.total_required_count:
+        s5_status = "DONE"
+        s5_text = f"已完成 {guide.completed_count} / {guide.total_required_count} 项申报"
+    else:
+        s5_status = "ACTION_NEEDED"
+        s5_text = (
+            f"已完成 {guide.completed_count} / {guide.total_required_count} 项"
+            f"（截止 {guide.due_date}）"
+        )
+
+    steps = [
+        MonthEndStepItem(
+            step_no=1,
+            code="OWNER_LEDGER",
+            title="核对股东垫付与发票",
+            status=s1_status,
+            metric_text=s1_text,
+            action_label="去股东往来",
+            action_href="/owner",
+        ),
+        MonthEndStepItem(
+            step_no=2,
+            code="INVOICE_AND_BANK",
+            title="数电票与网银流水入账",
+            status=s2_status,
+            metric_text=s2_text,
+            action_label=s2_label,
+            action_href=s2_href,
+        ),
+        MonthEndStepItem(
+            step_no=3,
+            code="VOUCHER_POSTING",
+            title="草稿凭证批量审过",
+            status=s3_status,
+            metric_text=s3_text,
+            action_label="去凭证页",
+            action_href="/vouchers",
+        ),
+        MonthEndStepItem(
+            step_no=4,
+            code="PERIOD_CLOSING",
+            title="三表勾稽与期末结转",
+            status=s4_status,
+            metric_text=s4_text,
+            action_label="核对结转",
+            action_href="/closing",
+        ),
+        MonthEndStepItem(
+            step_no=5,
+            code="TAX_FILING_GUIDE",
+            title="照抄填表并归档回执",
+            status=s5_status,
+            metric_text=s5_text,
+            action_label="去报税清单",
+            action_href="/tax?tab=guide",
+        ),
+    ]
+    completed = sum(1 for st in steps if st.status == "DONE")
+    return MonthEndChecklistResponse(
+        period=period,
+        completed_steps=completed,
+        total_steps=len(steps),
+        ready_to_close=preview.can_close and recon.all_passed,
+        steps=steps,
+    )

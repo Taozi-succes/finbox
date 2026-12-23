@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Drawer } from "@/components/Drawer";
+import { OwnerCapitalTab } from "@/components/OwnerCapitalTab";
 import { useToast } from "@/components/ToastProvider";
 import {
   EmptyState,
@@ -29,6 +30,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { FilterBar, SearchInput } from "@/components/ui/filter-bar";
 import { Input } from "@/components/ui/input";
 import { PeriodInput } from "@/components/ui/period-input";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { NativeSelect } from "@/components/ui/select";
 import {
   ApiError,
@@ -82,6 +84,7 @@ export default function OwnerLedgerPage() {
     role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT" || role === "ACCOUNTANT";
   const canAutoPost = role === "OWNER" || role === "ADMIN" || role === "CHIEF_ACCOUNTANT";
 
+  const [tab, setTab] = useState<"ledger" | "capital">("ledger");
   const [data, setData] = useState<OwnerLedgerResponse | null>(null);
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -137,6 +140,13 @@ export default function OwnerLedgerPage() {
       setLoading(false);
     }
   }, [bookId, typeFilter, statusFilter, periodFilter, keyword]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "capital") {
+      setTab("capital");
+    }
+  }, []);
 
   useEffect(() => {
     void loadData();
@@ -276,51 +286,72 @@ export default function OwnerLedgerPage() {
             title="股东往来"
             subtitle={activeBook.name}
             actions={
-              <>
-                {canEdit && companyOwesPositive && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      openPresetDrawer(
-                        "REIMBURSEMENT",
-                        summary?.company_owes_owner ?? "",
-                        "对公账户偿还股东垫付",
-                      )
-                    }
-                  >
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                    偿还垫付
+              tab === "ledger" ? (
+                <>
+                  {canEdit && companyOwesPositive && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        openPresetDrawer(
+                          "REIMBURSEMENT",
+                          summary?.company_owes_owner ?? "",
+                          "对公账户偿还股东垫付",
+                        )
+                      }
+                    >
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      偿还垫付
+                    </Button>
+                  )}
+                  {canEdit && ownerOwesPositive && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        openPresetDrawer(
+                          "OWNER_REPAY_IN",
+                          summary?.owner_owes_company ?? "",
+                          "股东归还公司临时借款",
+                        )
+                      }
+                    >
+                      <ArrowDownLeft className="h-3.5 w-3.5" />
+                      归还借款
+                    </Button>
+                  )}
+                  <Button variant="outline" onClick={() => void loadData()} disabled={loading}>
+                    <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                    刷新
                   </Button>
-                )}
-                {canEdit && ownerOwesPositive && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      openPresetDrawer(
-                        "OWNER_REPAY_IN",
-                        summary?.owner_owes_company ?? "",
-                        "股东归还公司临时借款",
-                      )
-                    }
-                  >
-                    <ArrowDownLeft className="h-3.5 w-3.5" />
-                    归还借款
-                  </Button>
-                )}
-                <Button variant="outline" onClick={() => void loadData()} disabled={loading}>
-                  <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-                  刷新
-                </Button>
-                {canEdit && (
-                  <Button variant="primary" onClick={() => openPresetDrawer("ADVANCE_EXPENSE")}>
-                    <Plus className="h-3.5 w-3.5" />
-                    记一笔
-                  </Button>
-                )}
-              </>
+                  {canEdit && (
+                    <Button variant="primary" onClick={() => openPresetDrawer("ADVANCE_EXPENSE")}>
+                      <Plus className="h-3.5 w-3.5" />
+                      记一笔
+                    </Button>
+                  )}
+                </>
+              ) : undefined
             }
           />
 
+          <SegmentedControl
+            value={tab}
+            options={[
+              { value: "ledger", label: "股东往来" },
+              { value: "capital", label: "实缴资本" },
+            ]}
+            onChange={setTab}
+          />
+
+          {tab === "capital" && bookId ? (
+            <OwnerCapitalTab
+              bookId={bookId}
+              defaultPeriod={activeBook.current_period}
+              canEdit={canEdit}
+              canVoucher={canVoucher}
+              canAutoPost={canAutoPost}
+            />
+          ) : (
+            <>
           {error && <Alert tone="danger">{error}</Alert>}
 
           {summary?.year_end_dividend_risk && (
@@ -510,6 +541,8 @@ export default function OwnerLedgerPage() {
                 </tbody>
               </table>
             </div>
+          )}
+            </>
           )}
         </div>
       )}

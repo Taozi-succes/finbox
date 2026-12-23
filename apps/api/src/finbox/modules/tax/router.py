@@ -14,6 +14,7 @@ from finbox.core.idempotency import execute_idempotent
 from finbox.core.responses import ApiResponse, ForbiddenAppError, get_request_id, ok
 from finbox.modules.auth.deps import AuthContext, get_book_context, require_book_roles
 from finbox.modules.tax.adapters import get_tax_adapter_status
+from finbox.modules.tax.compensation_engine import simulate_owner_compensation
 from finbox.modules.tax.schemas import (
     BookTaxProfileResponse,
     CitAdjustmentResponse,
@@ -23,6 +24,8 @@ from finbox.modules.tax.schemas import (
     GenerateStampDutyVoucherRequest,
     GenerateTaxVouchersRequest,
     MarkTaxFilingFiledRequest,
+    OwnerCompensationSimRequest,
+    OwnerCompensationSimResponse,
     StampDutyListResponse,
     TaxCalendarResponse,
     TaxFilingDetailResponse,
@@ -780,3 +783,30 @@ async def update_tax_checklist_route(
     )
     await db.commit()
     return ok(data, message="报税待办状态已保存")
+
+
+# ---------------- 老板拿钱最优税负模拟器 ----------------
+
+
+@tax_router.post(
+    "/tax/owner-compensation-sim",
+    response_model=ApiResponse[OwnerCompensationSimResponse],
+    summary="对比工资、年终奖与分红组合的企税+个税综合税负（纯 Decimal 只读测算）",
+)
+async def simulate_owner_comp_route(
+    payload: OwnerCompensationSimRequest,
+    ctx: AuthContext = Depends(get_book_context),
+) -> ApiResponse[OwnerCompensationSimResponse]:
+    assert ctx.book is not None
+    ensure_feature(ctx.tenant, "TAX_PREP")
+    result = simulate_owner_compensation(
+        pre_tax_profit_before_salary=payload.pre_tax_profit_before_salary,
+        annual_social_security_personal=payload.annual_social_security_personal,
+        annual_social_security_company=payload.annual_social_security_company,
+        annual_special_additional_deduction=payload.annual_special_additional_deduction,
+        annual_basic_deduction=payload.annual_basic_deduction,
+        cit_small_low_profit_eligible=payload.cit_small_low_profit_eligible,
+        custom_monthly_salary=payload.custom_monthly_salary,
+        custom_annual_bonus=payload.custom_annual_bonus,
+    )
+    return ok(OwnerCompensationSimResponse.model_validate(result))

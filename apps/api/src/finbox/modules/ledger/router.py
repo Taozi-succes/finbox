@@ -16,6 +16,7 @@ from finbox.modules.auth.deps import AuthContext, get_book_context, require_book
 from finbox.modules.ledger.balance_service import get_period_balances
 from finbox.modules.ledger.closing_service import (
     close_period,
+    get_month_end_checklist,
     list_fiscal_periods,
     preview_period_closing,
     reopen_period,
@@ -31,6 +32,7 @@ from finbox.modules.ledger.schemas import (
     CreateTransactionLockRequest,
     CreateVoucherRequest,
     FiscalPeriodResponse,
+    MonthEndChecklistResponse,
     PeriodBalancesResponse,
     RenumberResponse,
     RenumberVouchersRequest,
@@ -684,6 +686,22 @@ async def closing_preview_route(
 ) -> ApiResponse[ClosingPreviewResponse]:
     assert ctx.book is not None
     return ok(await preview_period_closing(db, book=ctx.book, period=period))
+
+
+@ledger_router.get(
+    "/periods/{period}/month-end-checklist",
+    response_model=ApiResponse[MonthEndChecklistResponse],
+    summary="月底 5 分钟一键月结向导五步进度汇总",
+)
+async def month_end_checklist_route(
+    period: str = Path(..., pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$"),
+    ctx: AuthContext = Depends(get_book_context),
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponse[MonthEndChecklistResponse]:
+    assert ctx.book is not None
+    data = await get_month_end_checklist(db, book=ctx.book, period=period)
+    await db.commit()
+    return ok(data)
 
 
 @ledger_router.post(

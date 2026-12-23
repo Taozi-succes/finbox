@@ -416,3 +416,21 @@ class TransactionLockResponse(BaseModel):
     unlocked_by_name: str | None = None
     unlocked_at: datetime | None = None
     unlock_reason: str | None = None
+
+
+class MonthEndStepItem(BaseModel):
+    step_no: int
+    code: str
+    title: str
+    status: Literal["DONE", "ACTION_NEEDED", "WARNING"]
+    metric_text: str
+    action_label: str
+    action_href: str
+
+
+class MonthEndChecklistResponse(BaseModel):
+    period: str
+    completed_steps: int
+    total_steps: int
+    ready_to_close: bool
+    steps: list[MonthEndStepItem]

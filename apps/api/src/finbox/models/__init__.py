@@ -55,6 +55,9 @@ from finbox.models.ledger import (
     VoucherStatus,
 )
 from finbox.models.owner import (
+    OwnerCapitalContribution,
+    OwnerCapitalMethod,
+    OwnerCapitalProfile,
     OwnerPaymentChannel,
     OwnerTransaction,
     OwnerTxStatus,
@@ -138,6 +141,9 @@ __all__ = [
     "LockModule",
     "MemberRole",
     "NormalBalance",
+    "OwnerCapitalContribution",
+    "OwnerCapitalMethod",
+    "OwnerCapitalProfile",
     "OwnerPaymentChannel",
     "OwnerTransaction",
     "OwnerTxStatus",

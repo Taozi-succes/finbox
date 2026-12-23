@@ -253,7 +253,7 @@ async def _create_voucher_draft_impl(
     }
 
 
-# ---------------- L0 只读查询工具（17 个） ----------------
+# ---------------- L0 只读查询工具（20 个） ----------------
 
 
 async def get_workspace_info() -> dict[str, Any]:
@@ -618,6 +618,89 @@ async def get_tax_filing_guide(
             "GET",
             f"/api/v1/books/{bid}/tax/filing-guide",
             params={"period": period.strip() or None},
+        )
+
+    return await _run_with_client(_op)
+
+
+async def get_owner_capital(book_id: str = "") -> dict[str, Any]:
+    """[L0 只读] 查询新《公司法》5 年实缴资本档案、进度及股东出资明细。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        bid = await client.resolve_book_id(book_id)
+        return await client.request("GET", f"/api/v1/books/{bid}/owner/capital")
+
+    return await _run_with_client(_op)
+
+
+async def simulate_owner_compensation(
+    pre_tax_profit_before_salary: str,
+    annual_social_security_personal: str = "0.00",
+    annual_social_security_company: str = "0.00",
+    annual_special_additional_deduction: str = "0.00",
+    annual_basic_deduction: str = "60000.00",
+    cit_small_low_profit_eligible: bool = True,
+    custom_monthly_salary: str = "",
+    custom_annual_bonus: str = "",
+    book_id: str = "",
+) -> dict[str, Any]:
+    """[L0 只读测算] 对比工资、年终奖与分红组合的企税+个税综合税负（纯 Decimal 引擎）。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        profit = parse_non_negative_money(
+            pre_tax_profit_before_salary, field_name="预计年税前利润"
+        )
+        ss_pers = parse_non_negative_money(
+            annual_social_security_personal, field_name="个人社保公积金"
+        )
+        ss_comp = parse_non_negative_money(
+            annual_social_security_company, field_name="公司社保公积金"
+        )
+        spec_ded = parse_non_negative_money(
+            annual_special_additional_deduction, field_name="专项附加扣除"
+        )
+        basic_ded = parse_non_negative_money(
+            annual_basic_deduction, field_name="基本减除费用"
+        )
+        payload: dict[str, Any] = {
+            "pre_tax_profit_before_salary": format_money(profit),
+            "annual_social_security_personal": format_money(ss_pers),
+            "annual_social_security_company": format_money(ss_comp),
+            "annual_special_additional_deduction": format_money(spec_ded),
+            "annual_basic_deduction": format_money(basic_ded),
+            "cit_small_low_profit_eligible": bool(cit_small_low_profit_eligible),
+        }
+        if str(custom_monthly_salary).strip():
+            c_sal = parse_non_negative_money(custom_monthly_salary, field_name="自定义月薪")
+            payload["custom_monthly_salary"] = format_money(c_sal)
+        if str(custom_annual_bonus).strip():
+            c_bon = parse_non_negative_money(custom_annual_bonus, field_name="自定义年终奖")
+            payload["custom_annual_bonus"] = format_money(c_bon)
+        bid = await client.resolve_book_id(book_id)
+        return await client.request(
+            "POST",
+            f"/api/v1/books/{bid}/tax/owner-compensation-sim",
+            json_body=payload,
+        )
+
+    return await _run_with_client(_op)
+
+
+async def get_month_end_checklist(period: str = "", book_id: str = "") -> dict[str, Any]:
+    """[L0 只读] 查询月底 5 分钟一键月结向导五步进度汇总。"""
+
+    async def _op(client: FinBoxApiClient) -> dict[str, Any]:
+        bid = await client.resolve_book_id(book_id)
+        target_period = period.strip()
+        if not target_period:
+            books = await client.list_books()
+            matched = next((b for b in books if str(b.get("id")) == bid), None)
+            target_period = str((matched or {}).get("current_period") or "").strip()
+            if not target_period:
+                raise ValueError("无法自动获取当前会计期间，请显式传入 period（格式 YYYY-MM）")
+        return await client.request(
+            "GET",
+            f"/api/v1/books/{bid}/periods/{target_period}/month-end-checklist",
         )
 
     return await _run_with_client(_op)
@@ -1273,11 +1356,12 @@ def monthly_close_check(period: str = "") -> str:
     return (
         f"请按顺序对 FinBox 执行【{p_hint}】月底对账体检：\n"
         "1. 调用 get_workspace_info 确认账套与当前期间。\n"
-        "2. 调用 get_owner_ledger 检查待生凭证、待补发票垫付及 1221 股东借款跨年风险。\n"
-        "3. 调用 list_invoices(status='PENDING') 与 list_bank_transactions 查看未入账票据/流水。\n"
-        "4. 调用 list_vouchers(status='DRAFT') 汇总待审核/过账草稿凭证清单。\n"
-        "5. 调用 get_closing_preview 与 get_financial_statements 检查结转前置条件与三表勾稽。\n"
-        "6. 输出结构化体检结论：已就绪项、阻塞项及下一步操作清单（仅建议，勿自动过账/结转）。"
+        "2. 调用 get_month_end_checklist 获取 5 步关账进度总览。\n"
+        "3. 调用 get_owner_ledger 检查待生凭证、待补发票垫付及 1221 股东借款跨年风险。\n"
+        "4. 调用 list_invoices(status='PENDING') 与 list_bank_transactions 查看未入账票据/流水。\n"
+        "5. 调用 list_vouchers(status='DRAFT') 汇总待审核/过账草稿凭证清单。\n"
+        "6. 调用 get_closing_preview 与 get_financial_statements 检查结转前置条件与三表勾稽。\n"
+        "7. 输出结构化体检结论：已就绪项、阻塞项及下一步操作清单（仅建议，勿自动过账/结转）。"
     )
 
 
@@ -1336,7 +1420,7 @@ def create_mcp_server(*, allow_l2_post: bool | None = None) -> MCPServer:
     )
     server = MCPServer("finbox", instructions=instructions)
 
-    # L0 只读工具（17 个）
+    # L0 只读工具（20 个）
     for fn in (
         get_workspace_info,
         list_accounts,
@@ -1347,6 +1431,7 @@ def create_mcp_server(*, allow_l2_post: bool | None = None) -> MCPServer:
         list_vouchers,
         get_voucher_detail,
         get_closing_preview,
+        get_month_end_checklist,
         list_invoices,
         list_bank_accounts,
         list_bank_rules,
@@ -1354,7 +1439,9 @@ def create_mcp_server(*, allow_l2_post: bool | None = None) -> MCPServer:
         get_bank_reconciliation,
         get_tax_calendar,
         get_owner_ledger,
+        get_owner_capital,
         get_tax_filing_guide,
+        simulate_owner_compensation,
     ):
         server.tool(annotations=_RO)(fn)
 

@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -85,6 +86,73 @@ class OwnerTransaction(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
     )
     voucher_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("vouchers.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class OwnerCapitalMethod(StrEnum):
+    MONETARY = "MONETARY"
+    INTANGIBLE = "INTANGIBLE"
+    EQUIPMENT = "EQUIPMENT"
+    OTHER = "OTHER"
+
+
+class OwnerCapitalProfile(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
+    """新《公司法》5 年实缴资本配置档案（每账套一条）。"""
+
+    __tablename__ = "owner_capital_profiles"
+    __table_args__ = (
+        UniqueConstraint("book_id", name="uq_owner_capital_profiles_book_id"),
+        CheckConstraint("subscribed_capital >= 0", name="subscribed_capital_non_negative"),
+    )
+
+    subscribed_capital: Mapped[Decimal] = mapped_column(
+        MONEY_TYPE, nullable=False, default=Decimal("0.00")
+    )
+    established_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    paid_in_deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
+    shareholder_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="股东本人"
+    )
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+
+
+class OwnerCapitalContribution(Base, UUIDMixin, TenantBookMixin, TimestampMixin):
+    """股东实缴出资记录（可联动生成实收资本凭证与营业账簿印花税）。"""
+
+    __tablename__ = "owner_capital_contributions"
+    __table_args__ = (
+        Index("ix_owner_capital_contribs_book_date", "book_id", "contribution_date"),
+        CheckConstraint(
+            "method IN ('MONETARY','INTANGIBLE','EQUIPMENT','OTHER')",
+            name="capital_method_valid",
+        ),
+        CheckConstraint("status IN ('DRAFT','VOUCHERED')", name="capital_status_valid"),
+        CheckConstraint("amount > 0", name="capital_amount_positive"),
+    )
+
+    contribution_date: Mapped[date] = mapped_column(Date, nullable=False)
+    period: Mapped[str] = mapped_column(String(7), nullable=False)
+    shareholder_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="股东本人"
+    )
+    method: Mapped[str] = mapped_column(
+        String(24), nullable=False, default=OwnerCapitalMethod.MONETARY.value
+    )
+    amount: Mapped[Decimal] = mapped_column(MONEY_TYPE, nullable=False)
+    bank_account_code: Mapped[str] = mapped_column(String(32), nullable=False, default="1002")
+    bank_receipt_no: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    summary: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=OwnerTxStatus.DRAFT.value
+    )
+    voucher_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("vouchers.id", ondelete="SET NULL"), nullable=True
+    )
+    stamp_duty_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("stamp_duty_entries.id", ondelete="SET NULL"), nullable=True
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True

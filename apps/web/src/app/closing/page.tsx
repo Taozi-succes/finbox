@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Lock,
   Plus,
@@ -16,6 +18,7 @@ import { Drawer } from "@/components/Drawer";
 import { NoBookEmptyState, PageHeader, TableSkeleton } from "@/components/UiPrimitives";
 import { useToast } from "@/components/ToastProvider";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -36,6 +39,7 @@ import {
   type ClosingPreviewResponse,
   type FiscalPeriodItem,
   type LockModule,
+  type MonthEndChecklistResponse,
   type PeriodBalancesResponse,
   type ReopenPeriodResult,
   type TransactionLockItem,
@@ -62,6 +66,7 @@ export default function ClosingPage() {
   const [periods, setPeriods] = useState<FiscalPeriodItem[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState("");
   const [preview, setPreview] = useState<ClosingPreviewResponse | null>(null);
+  const [monthEnd, setMonthEnd] = useState<MonthEndChecklistResponse | null>(null);
   const [balances, setBalances] = useState<PeriodBalancesResponse | null>(null);
   const [locks, setLocks] = useState<TransactionLockItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -99,16 +104,20 @@ export default function ClosingPage() {
       setSelectedPeriod(targetPeriod);
       setLockPeriod((prev) => prev || activeBookCurrentPeriod);
 
-      const [prevRes, balRes] = await Promise.all([
+      const [prevRes, balRes, meRes] = await Promise.all([
         apiRequest<ClosingPreviewResponse>(
           `/books/${activeBookId}/periods/${targetPeriod}/closing-preview`,
         ),
         apiRequest<PeriodBalancesResponse>(
           `/books/${activeBookId}/periods/${targetPeriod}/balances`,
         ),
+        apiRequest<MonthEndChecklistResponse>(
+          `/books/${activeBookId}/periods/${targetPeriod}/month-end-checklist`,
+        ).catch(() => null),
       ]);
       setPreview(prevRes);
       setBalances(balRes);
+      setMonthEnd(meRes);
     } catch (err) {
       setErrorMsg(err instanceof ApiError ? err.message : "加载结账与锁账信息失败");
     } finally {
@@ -285,6 +294,66 @@ export default function ClosingPage() {
                   </button>
                 ))}
               </div>
+
+              {monthEnd && (
+                <div className="rounded-xl border border-[#e3e7f1] bg-white p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-[#1e2433]">
+                      月底关账 5 步清单（{monthEnd.period}）
+                    </h2>
+                    <Badge
+                      tone={
+                        monthEnd.completed_steps === monthEnd.total_steps
+                          ? "success"
+                          : "warning"
+                      }
+                    >
+                      已完成 {monthEnd.completed_steps} / {monthEnd.total_steps} 步
+                    </Badge>
+                  </div>
+                  <div className="grid gap-2.5 md:grid-cols-5">
+                    {monthEnd.steps.map((st) => (
+                      <div
+                        key={st.code}
+                        className={`flex flex-col justify-between rounded-lg border p-3 text-xs ${
+                          st.status === "DONE"
+                            ? "border-[#c7e4d5] bg-[#fafdfb]"
+                            : st.status === "WARNING"
+                              ? "border-amber-200 bg-amber-50/40"
+                              : "border-[#e3e7f1] bg-[#fafbfe]"
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5 font-medium text-[#1e2433]">
+                            {st.status === "DONE" ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#168a5a]" />
+                            ) : (
+                              <AlertTriangle
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  st.status === "WARNING"
+                                    ? "text-amber-600"
+                                    : "text-[#454a78]"
+                                }`}
+                              />
+                            )}
+                            <span className="truncate">
+                              {st.step_no}. {st.title}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#6d768d]">{st.metric_text}</div>
+                        </div>
+                        <Link
+                          href={st.action_href}
+                          className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#3c436b] hover:underline"
+                        >
+                          {st.action_label}
+                          <ArrowRight className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {loading || !preview ? (
                 <TableSkeleton rows={5} cols={4} />

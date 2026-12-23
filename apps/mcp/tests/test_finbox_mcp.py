@@ -38,16 +38,19 @@ from finbox_mcp.server import (
     generate_invoice_vouchers_draft,
     get_bank_reconciliation,
     get_closing_preview,
+    get_month_end_checklist,
+    get_owner_capital,
     get_voucher_detail,
     list_bank_rules,
     run_bank_pipeline,
     set_client_override,
+    simulate_owner_compensation,
     update_tax_checklist,
     upload_local_bank_statement,
 )
 
 DEFAULT_EXPECTED_TOOLS = {
-    # L0 只读（17）
+    # L0 只读（20）
     "get_workspace_info",
     "list_accounts",
     "list_aux_items",
@@ -57,6 +60,7 @@ DEFAULT_EXPECTED_TOOLS = {
     "list_vouchers",
     "get_voucher_detail",
     "get_closing_preview",
+    "get_month_end_checklist",
     "list_invoices",
     "list_bank_accounts",
     "list_bank_rules",
@@ -64,7 +68,9 @@ DEFAULT_EXPECTED_TOOLS = {
     "get_bank_reconciliation",
     "get_tax_calendar",
     "get_owner_ledger",
+    "get_owner_capital",
     "get_tax_filing_guide",
+    "simulate_owner_compensation",
     # L1 草稿 / 可逆写入（14）
     "create_voucher_draft",
     "create_owner_transaction_draft",
@@ -695,7 +701,53 @@ async def test_banking_full_lifecycle_mcp_tools(tmp_path: Path) -> None:
         await client.aclose()
 
 
-async def test_live_stdio_mcp_default_mode_31_tools_and_5_prompts() -> None:
+async def test_option_d_read_only_mcp_tools() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/books":
+            return _ok(
+                [
+                    {
+                        "id": "book-1",
+                        "name": "星辰OPC",
+                        "status": "ACTIVE",
+                        "current_period": "2026-12",
+                    }
+                ]
+            )
+        if request.url.path == "/api/v1/books/book-1/owner/capital":
+            return _ok(
+                {"summary": {"subscribed_capital": "100000.00", "paid_in_total": "20000.00"}}
+            )
+        if request.url.path == "/api/v1/books/book-1/tax/owner-compensation-sim":
+            body = json.loads(request.content.decode("utf-8"))
+            assert body["pre_tax_profit_before_salary"] == "300000.00"
+            return _ok({"recommended_plan_code": "OPTIMAL_MIX"})
+        if request.url.path == "/api/v1/books/book-1/periods/2026-12/month-end-checklist":
+            return _ok({"period": "2026-12", "completed_steps": 3, "total_steps": 5})
+        return httpx.Response(404)
+
+    client = FinBoxApiClient(
+        FinBoxMcpConfig(access_token="tok-static"),
+        transport=httpx.MockTransport(handler),
+    )
+    set_client_override(client)
+    try:
+        cap = await get_owner_capital()
+        assert cap["summary"]["paid_in_total"] == "20000.00"
+
+        bad_sim = await simulate_owner_compensation(300000.0)  # type: ignore[arg-type]
+        assert bad_sim["error_code"] == "VALIDATION_ERROR"
+        sim = await simulate_owner_compensation("300000.00")
+        assert sim["recommended_plan_code"] == "OPTIMAL_MIX"
+
+        me = await get_month_end_checklist()
+        assert me["completed_steps"] == 3
+    finally:
+        set_client_override(None)
+        await client.aclose()
+
+
+async def test_live_stdio_mcp_default_mode_34_tools_and_5_prompts() -> None:
     env = dict(os.environ)
     env.pop("FINBOX_MCP_ALLOW_POST", None)
     params = StdioServerParameters(command=sys.executable, args=["-m", "finbox_mcp"], env=env)
@@ -720,7 +772,7 @@ async def test_live_stdio_mcp_default_mode_31_tools_and_5_prompts() -> None:
         assert {p.name for p in prompts_res.prompts} == EXPECTED_PROMPTS
 
 
-async def test_live_stdio_mcp_l2_opt_in_32_tools() -> None:
+async def test_live_stdio_mcp_l2_opt_in_35_tools() -> None:
     env = dict(os.environ)
     env["FINBOX_MCP_ALLOW_POST"] = "true"
     params = StdioServerParameters(command=sys.executable, args=["-m", "finbox_mcp"], env=env)
